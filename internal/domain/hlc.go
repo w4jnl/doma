@@ -32,7 +32,7 @@ func ParseHLC(s string) (HLC, error) {
 		return HLC{}, fmt.Errorf("invalid hlc %q", s)
 	}
 	wall, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || wall < 0 {
+	if err != nil || wall < 0 || len(parts[0]) > hlcWallDigits {
 		return HLC{}, fmt.Errorf("invalid hlc %q: wall", s)
 	}
 	counter, err := strconv.Atoi(parts[1])

@@ -6,6 +6,20 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **The log is kept whole.** The nightly job no longer deletes events older than a year: the
+  server rebuilds a list's rows and the catalog from them, and a purchase whose events were
+  gone disappeared the next time its item was added. `retention.events_days` is still read and
+  no longer applied.
+- **One household cannot write into another.** A change that named a home, list, item, card,
+  trip or flag of another household on the same doma was applied to it; it is now refused, and
+  so is an event id another household's log already holds.
+- **A refused change leaves nothing behind.** An event the server turned down while applying it
+  used to stay in the log, where one bad item name stopped every later item change. It is now
+  undone whole. Names need a visible character, a quantity stays under a million, and a change
+  stamped more than a day ahead is refused.
+- **The household's list stays the household's.** A member could make a shared list or card
+  their own by sending its creation again; the owner is now fixed by the first one.
+
 ## 0.9.0 (2026-11-16)
 
 - **The iPhone says why it asks for the local network.** When your family's doma runs on your

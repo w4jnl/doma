@@ -110,6 +110,8 @@ type Invites struct {
 }
 
 type Retention struct {
+	// EventsDays is read and not applied: the log is kept whole, because the
+	// fold replays from it. The key stays so a doma.toml that has it still loads.
 	EventsDays    int `toml:"events_days"`
 	PhotosPerSpot int `toml:"photos_per_spot"`
 	// SnapshotHour is the hour of the nightly job, server local time.
@@ -162,7 +164,7 @@ func Default() *Config {
 		Sync:      Sync{MaxEventsPerResponse: 500, ReplayLimit: 5000},
 		Push:      Push{Topic: "nl.w4j.doma"},
 		Invites:   Invites{DefaultDays: 7, GuestDefaultDays: 7},
-		Retention: Retention{EventsDays: 365, PhotosPerSpot: 5, SnapshotHour: 3},
+		Retention: Retention{PhotosPerSpot: 5, SnapshotHour: 3},
 		Defaults:  Defaults{StalenessDays: 60},
 		Vision:    Vision{Provider: "openai", TimeoutSeconds: 60},
 		Logos:     Logos{TimeoutSeconds: 20},
@@ -322,8 +324,8 @@ func (c *Config) Validate() error {
 	if c.Invites.DefaultDays <= 0 || c.Invites.GuestDefaultDays <= 0 {
 		fail("invites.default_days and invites.guest_default_days must be positive")
 	}
-	if c.Retention.EventsDays <= 0 || c.Retention.PhotosPerSpot <= 0 {
-		fail("retention.events_days and retention.photos_per_spot must be positive")
+	if c.Retention.EventsDays < 0 || c.Retention.PhotosPerSpot <= 0 {
+		fail("retention.events_days must not be negative and retention.photos_per_spot must be positive")
 	}
 	if c.Retention.SnapshotHour < 0 || c.Retention.SnapshotHour > 23 {
 		fail("retention.snapshot_hour must be between 0 and 23, got %d", c.Retention.SnapshotHour)

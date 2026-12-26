@@ -110,6 +110,28 @@ func (d *DB) Tx(ctx context.Context, fn func(q *Queries) error) error {
 	return nil
 }
 
+// Savepoint marks a point inside a write transaction that RollbackTo returns
+// to, so one step of a batch can be undone while the rest stands. Release
+// forgets the mark. The name is fixed: savepoints here never nest.
+func (q *Queries) Savepoint(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, "SAVEPOINT step")
+	return err
+}
+
+// RollbackTo undoes everything since Savepoint and forgets the mark.
+func (q *Queries) RollbackTo(ctx context.Context) error {
+	if _, err := q.db.ExecContext(ctx, "ROLLBACK TO step"); err != nil {
+		return err
+	}
+	return q.Release(ctx)
+}
+
+// Release forgets the mark and keeps what was written since.
+func (q *Queries) Release(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, "RELEASE step")
+	return err
+}
+
 // ReadTx runs fn inside a read transaction on the reader pool, so several
 // queries see one state of the database.
 func (d *DB) ReadTx(ctx context.Context, fn func(q *Queries) error) error {

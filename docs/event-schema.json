@@ -6,10 +6,10 @@
   "$defs": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9_:-]{1,64}$"},
     "idOrNull": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
-    "hlc": {"type": "string", "pattern": "^[0-9]{1,19}:[0-9]{1,4}:[^:]{1,32}$"},
-    "name": {"type": "string", "minLength": 1, "maxLength": 200},
+    "hlc": {"type": "string", "pattern": "^[0-9]{1,13}:[0-9]{1,4}:[^:]{1,32}$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"},
     "note": {"type": "string", "maxLength": 500},
-    "qty": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]},
+    "qty": {"anyOf": [{"type": "number", "minimum": 0, "exclusiveMaximum": 1000000}, {"type": "null"}]},
     "unit": {"anyOf": [{"type": "string", "maxLength": 16}, {"type": "null"}]},
     "format": {"enum": ["ean13", "ean8", "upca", "upce", "code128", "code39", "code93", "itf14", "codabar", "qr", "aztec", "pdf417", "datamatrix"]}
   },

@@ -125,11 +125,12 @@ func (q *Queries) ListSpots(ctx context.Context, householdID string) ([]Spot, er
 	return items, nil
 }
 
-const upsertHome = `-- name: UpsertHome :exec
+const upsertHome = `-- name: UpsertHome :execrows
 INSERT INTO homes (id, household_id, name, sort, archived_at, updated_hlc)
 VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name, sort = excluded.sort, archived_at = excluded.archived_at, updated_hlc = excluded.updated_hlc
+WHERE homes.household_id = excluded.household_id
 `
 
 type UpsertHomeParams struct {
@@ -141,8 +142,9 @@ type UpsertHomeParams struct {
 	UpdatedHlc  *string
 }
 
-func (q *Queries) UpsertHome(ctx context.Context, arg UpsertHomeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertHome,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertHome(ctx context.Context, arg UpsertHomeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertHome,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Name,
@@ -150,14 +152,18 @@ func (q *Queries) UpsertHome(ctx context.Context, arg UpsertHomeParams) error {
 		arg.ArchivedAt,
 		arg.UpdatedHlc,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const upsertSpot = `-- name: UpsertSpot :exec
+const upsertSpot = `-- name: UpsertSpot :execrows
 INSERT INTO spots (id, household_id, home_id, name, sort, archived_at, updated_hlc)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   home_id = excluded.home_id, name = excluded.name, sort = excluded.sort, archived_at = excluded.archived_at, updated_hlc = excluded.updated_hlc
+WHERE spots.household_id = excluded.household_id
 `
 
 type UpsertSpotParams struct {
@@ -170,8 +176,9 @@ type UpsertSpotParams struct {
 	UpdatedHlc  *string
 }
 
-func (q *Queries) UpsertSpot(ctx context.Context, arg UpsertSpotParams) error {
-	_, err := q.db.ExecContext(ctx, upsertSpot,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertSpot(ctx context.Context, arg UpsertSpotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertSpot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.HomeID,
@@ -180,5 +187,8 @@ func (q *Queries) UpsertSpot(ctx context.Context, arg UpsertSpotParams) error {
 		arg.ArchivedAt,
 		arg.UpdatedHlc,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

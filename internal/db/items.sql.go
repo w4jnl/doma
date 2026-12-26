@@ -144,13 +144,14 @@ func (q *Queries) RecountItemUsage(ctx context.Context, arg RecountItemUsagePara
 	return err
 }
 
-const upsertItem = `-- name: UpsertItem :exec
+const upsertItem = `-- name: UpsertItem :execrows
 INSERT INTO items (id, household_id, name, norm_name, category, last_used_at, use_count, archived_at, merged_into, created_hlc, updated_hlc)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name, norm_name = excluded.norm_name, category = excluded.category,
   last_used_at = excluded.last_used_at, use_count = excluded.use_count, archived_at = excluded.archived_at,
   merged_into = excluded.merged_into, created_hlc = excluded.created_hlc, updated_hlc = excluded.updated_hlc
+WHERE items.household_id = excluded.household_id
 `
 
 type UpsertItemParams struct {
@@ -167,8 +168,9 @@ type UpsertItemParams struct {
 	UpdatedHlc  string
 }
 
-func (q *Queries) UpsertItem(ctx context.Context, arg UpsertItemParams) error {
-	_, err := q.db.ExecContext(ctx, upsertItem,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertItem(ctx context.Context, arg UpsertItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertItem,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Name,
@@ -181,5 +183,8 @@ func (q *Queries) UpsertItem(ctx context.Context, arg UpsertItemParams) error {
 		arg.CreatedHlc,
 		arg.UpdatedHlc,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

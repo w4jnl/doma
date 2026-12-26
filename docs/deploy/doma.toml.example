@@ -31,7 +31,6 @@ default_days = 7
 guest_default_days = 7
 
 [retention]
-events_days = 365
 photos_per_spot = 5
 snapshot_hour = 3                       # server local time
 

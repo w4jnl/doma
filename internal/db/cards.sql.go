@@ -78,13 +78,14 @@ func (q *Queries) ListCards(ctx context.Context, householdID string) ([]Card, er
 	return items, nil
 }
 
-const upsertCard = `-- name: UpsertCard :exec
+const upsertCard = `-- name: UpsertCard :execrows
 INSERT INTO cards (id, household_id, name, colour, owner_person_id, format, value, domain, logo_id, logo_hlc, updated_hlc, archived_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name, colour = excluded.colour, owner_person_id = excluded.owner_person_id, format = excluded.format,
   value = excluded.value, domain = excluded.domain, logo_id = excluded.logo_id, logo_hlc = excluded.logo_hlc, updated_hlc = excluded.updated_hlc,
   archived_at = excluded.archived_at
+WHERE cards.household_id = excluded.household_id
 `
 
 type UpsertCardParams struct {
@@ -102,8 +103,9 @@ type UpsertCardParams struct {
 	ArchivedAt    *int64
 }
 
-func (q *Queries) UpsertCard(ctx context.Context, arg UpsertCardParams) error {
-	_, err := q.db.ExecContext(ctx, upsertCard,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertCard(ctx context.Context, arg UpsertCardParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertCard,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Name,
@@ -117,5 +119,8 @@ func (q *Queries) UpsertCard(ctx context.Context, arg UpsertCardParams) error {
 		arg.UpdatedHlc,
 		arg.ArchivedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

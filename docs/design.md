@@ -246,7 +246,7 @@ The server adds `seq`, `person_id`, `credential_id` and `received_at` on append.
 | `card.logo` | `card_id`, `owner_person_id`, `logo_id` | the server's, after it fetched the shop's logo: sets `logo_id`, LWW on `hlc`; the file is downloaded separately by `card_id` and `logo_id` |
 | `member.removed`, `device.revoked` | `person_id`, `credential_id` | server-originated; clients drop the membership or stop syncing that credential |
 
-Rules that hold for every kind: events are idempotent by `id`; the fold is deterministic given the same ordered events; a client folds its own events optimistically at creation and again when they come back with `seq`, with identical result; an unknown `kind` is stored and skipped by the fold, so an old app survives a new server.
+Rules that hold for every kind: an event stamped more than a day ahead of the server's clock is refused, so one phone with a wrong date cannot win every last-writer rule; an event the server refuses, at validation or in the fold, is not stored; a create that names an owner other than the one an existing list or card has is refused, as is a default list from a device; an id that belongs to another household is refused; events are idempotent by `id`; the fold is deterministic given the same ordered events; a client folds its own events optimistically at creation and again when they come back with `seq`, with identical result; an unknown `kind` is stored and skipped by the fold, so an old app survives a new server.
 
 **Endpoint**
 
@@ -269,7 +269,7 @@ APNs with token-based auth (`.p8` key, key id, team id in config; no gateway set
 
 **Compaction and retention**
 
-A nightly job writes a snapshot per household (the materialised tables as JSON, gzip) and records its `seq`. Events older than the newest snapshot by `retention.events_days` (default 365) are deleted. The export archive always includes the full remaining log. Materialised entries are never pruned: cleared entries are the purchase history and travel in the snapshot.
+A nightly job writes a snapshot per household (the materialised tables as JSON, gzip) and records its `seq`. The log itself is kept whole: the fold rebuilds a list's rows and the catalog by replaying their events, so an event that is gone would take the rows it made with it the next time its key is touched. A family's log is a few megabytes a year. `retention.events_days` is still read, so an older `doma.toml` loads, and is not applied; pruning comes back when the server's fold can start a replay from stored rows, as the app's does for rows a snapshot brought. The export archive includes the full log. Materialised entries are never pruned: cleared entries are the purchase history and travel in the snapshot.
 
 ## Shopping lists
 
@@ -566,7 +566,6 @@ sandbox = false
 default_days = 7
 guest_default_days = 7
 [retention]
-events_days = 365
 photos_per_spot = 5
 snapshot_hour = 3                       # server local time
 [defaults]

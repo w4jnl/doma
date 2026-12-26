@@ -104,8 +104,10 @@ github.com/w4jnl/nt; vink is the structural baseline for the server and nt for t
   in seq order. The catalog and each (list, item) key are replayed from the log in hlc order;
   flags are derived from all their candidates; everything else is last-writer-wins or add and
   remove maxima. `internal/fold/fold.go` says why, and the property test proves it. The Swift
-  port adds one thing the server does not need: rows a snapshot brought without their events
+  port adds one thing the server does without: rows a snapshot brought without their events
   are replayed as the events that made them, at their own stamps (`app/shared/Fold/Fold.swift`).
+  The server replays from the log alone, which is why its log is never pruned
+  (`retention.events_days` is read and not applied).
 - The package map to build to is "Architecture and repository layout" in `docs/design.md`; the
   tables are in "Data model and tenancy", the event kinds and fold rules in "Event log and sync",
   the task lists and the open-decisions table in "Testing, milestones, open decisions".

@@ -85,12 +85,13 @@ func (q *Queries) ListLists(ctx context.Context, householdID string) ([]List, er
 	return items, nil
 }
 
-const upsertList = `-- name: UpsertList :exec
+const upsertList = `-- name: UpsertList :execrows
 INSERT INTO lists (id, household_id, name, colour, owner_person_id, sort, is_default, archived_at, updated_hlc, kind)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name, colour = excluded.colour, owner_person_id = excluded.owner_person_id, sort = excluded.sort,
   is_default = excluded.is_default, archived_at = excluded.archived_at, updated_hlc = excluded.updated_hlc, kind = excluded.kind
+WHERE lists.household_id = excluded.household_id
 `
 
 type UpsertListParams struct {
@@ -106,8 +107,9 @@ type UpsertListParams struct {
 	Kind          string
 }
 
-func (q *Queries) UpsertList(ctx context.Context, arg UpsertListParams) error {
-	_, err := q.db.ExecContext(ctx, upsertList,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertList(ctx context.Context, arg UpsertListParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertList,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Name,
@@ -119,5 +121,8 @@ func (q *Queries) UpsertList(ctx context.Context, arg UpsertListParams) error {
 		arg.UpdatedHlc,
 		arg.Kind,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

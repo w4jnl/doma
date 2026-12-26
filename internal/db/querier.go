@@ -27,9 +27,6 @@ type Querier interface {
 	DefaultListID(ctx context.Context, householdID string) (string, error)
 	DeleteAliases(ctx context.Context, householdID string) error
 	DeleteEntriesForKey(ctx context.Context, arg DeleteEntriesForKeyParams) error
-	// Retention: events at or below the newest snapshot that were received
-	// before the cutoff.
-	DeleteEventsBefore(ctx context.Context, arg DeleteEventsBeforeParams) (int64, error)
 	DeleteFlag(ctx context.Context, arg DeleteFlagParams) error
 	DeleteFlagsForItems(ctx context.Context, arg DeleteFlagsForItemsParams) error
 	DeleteHousehold(ctx context.Context, id string) error
@@ -70,6 +67,8 @@ type Querier interface {
 	GetStaple(ctx context.Context, arg GetStapleParams) (Staple, error)
 	GetTrip(ctx context.Context, arg GetTripParams) (Trip, error)
 	GuestsForHousehold(ctx context.Context, householdID string) ([]GuestsForHouseholdRow, error)
+	// Whether this household's log already holds the event, when an insert met a taken id.
+	HasEvent(ctx context.Context, arg HasEventParams) (int64, error)
 	InsertAdmin(ctx context.Context, arg InsertAdminParams) error
 	InsertAlias(ctx context.Context, arg InsertAliasParams) error
 	InsertCredential(ctx context.Context, arg InsertCredentialParams) error
@@ -80,7 +79,8 @@ type Querier interface {
 	InsertMembership(ctx context.Context, arg InsertMembershipParams) error
 	InsertPerson(ctx context.Context, arg InsertPersonParams) error
 	InsertPhoto(ctx context.Context, arg InsertPhotoParams) error
-	InsertProposal(ctx context.Context, arg InsertProposalParams) error
+	// A row with this key in another household is left alone: no row changes.
+	InsertProposal(ctx context.Context, arg InsertProposalParams) (int64, error)
 	InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) error
 	// the household's pending invites; a device invite is its person's and is not among them
 	InvitesForHousehold(ctx context.Context, arg InvitesForHouseholdParams) ([]Invite, error)
@@ -132,14 +132,22 @@ type Querier interface {
 	UpdateHouseholdQuotas(ctx context.Context, arg UpdateHouseholdQuotasParams) error
 	UpdateMembershipRole(ctx context.Context, arg UpdateMembershipRoleParams) (int64, error)
 	UpdatePersonName(ctx context.Context, arg UpdatePersonNameParams) error
-	UpsertCard(ctx context.Context, arg UpsertCardParams) error
-	UpsertFlag(ctx context.Context, arg UpsertFlagParams) error
-	UpsertHome(ctx context.Context, arg UpsertHomeParams) error
-	UpsertItem(ctx context.Context, arg UpsertItemParams) error
-	UpsertList(ctx context.Context, arg UpsertListParams) error
-	UpsertSpot(ctx context.Context, arg UpsertSpotParams) error
-	UpsertStaple(ctx context.Context, arg UpsertStapleParams) error
-	UpsertTrip(ctx context.Context, arg UpsertTripParams) error
+	// A row with this key in another household is left alone: no row changes.
+	UpsertCard(ctx context.Context, arg UpsertCardParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertFlag(ctx context.Context, arg UpsertFlagParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertHome(ctx context.Context, arg UpsertHomeParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertItem(ctx context.Context, arg UpsertItemParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertList(ctx context.Context, arg UpsertListParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertSpot(ctx context.Context, arg UpsertSpotParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertStaple(ctx context.Context, arg UpsertStapleParams) (int64, error)
+	// A row with this key in another household is left alone: no row changes.
+	UpsertTrip(ctx context.Context, arg UpsertTripParams) (int64, error)
 	UseInvite(ctx context.Context, arg UseInviteParams) (int64, error)
 }
 

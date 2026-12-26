@@ -90,7 +90,7 @@ func (s *Service) snapshotHousehold(ctx context.Context, householdID string) err
 	}
 	if newest, err := s.db.Read().NewestSnapshot(ctx, householdID); err == nil && newest.Seq == snap.Seq {
 		s.log.Info("snapshot unchanged", "household", householdID, "seq", snap.Seq)
-		return s.retention(ctx, householdID, newest.Seq)
+		return nil
 	}
 	path := s.snapshotPath(householdID, snap.Seq)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -142,20 +142,6 @@ func (s *Service) snapshotHousehold(ctx context.Context, householdID string) err
 		s.metrics.SnapshotAge.WithLabelValues(householdID).Set(0)
 	}
 	s.log.Info("snapshot written", "household", householdID, "seq", snap.Seq, "path", path)
-	return s.retention(ctx, householdID, snap.Seq)
-}
-
-// retention deletes events older than events_days that a snapshot covers.
-// Materialised rows are never pruned: cleared entries are the history.
-func (s *Service) retention(ctx context.Context, householdID string, snapshotSeq int64) error {
-	cutoff := domain.Millis(s.now().Add(-time.Duration(s.cfg.EventsDays) * 24 * time.Hour))
-	n, err := s.db.Write().DeleteEventsBefore(ctx, db.DeleteEventsBeforeParams{HouseholdID: householdID, Seq: snapshotSeq, ReceivedAt: cutoff})
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		s.log.Info("retention", "household", householdID, "deleted", n)
-	}
 	return nil
 }
 

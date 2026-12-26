@@ -16,7 +16,7 @@ func TestDefaultsValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("defaults do not validate: %v", err)
 	}
-	if cfg.Sync.MaxEventsPerResponse != 500 || cfg.Retention.EventsDays != 365 || cfg.Push.Enabled {
+	if cfg.Sync.MaxEventsPerResponse != 500 || cfg.Retention.EventsDays != 0 || cfg.Push.Enabled {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 	if got := cfg.SecretKeyFile(); got != "secret.key" {

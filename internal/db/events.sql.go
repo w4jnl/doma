@@ -181,6 +181,23 @@ func (q *Queries) EventsSince(ctx context.Context, arg EventsSinceParams) ([]Eve
 	return items, nil
 }
 
+const hasEvent = `-- name: HasEvent :one
+SELECT COUNT(*) FROM events WHERE household_id = ? AND id = ?
+`
+
+type HasEventParams struct {
+	HouseholdID string
+	ID          string
+}
+
+// Whether this household's log already holds the event, when an insert met a taken id.
+func (q *Queries) HasEvent(ctx context.Context, arg HasEventParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasEvent, arg.HouseholdID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO events (household_id, seq, id, person_id, credential_id, hlc, kind, payload, received_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
