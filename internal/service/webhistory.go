@@ -76,6 +76,36 @@ func purchase(e fold.Entry, lists map[string]fold.List, items map[string]fold.It
 	return it, true
 }
 
+// usedItems is the items the person has met: on a list they may see, shopping
+// or tasks, open or long cleared, or at a home as a flag, a staple or a
+// proposal. A name only ever typed on another person's own list is in none of
+// these, so All items leaves it out; an item merged away counts for the one
+// that took it.
+func usedItems(tables fold.Tables, lists map[string]fold.List, items map[string]fold.Item, personID string) map[string]bool {
+	used := map[string]bool{}
+	mark := func(id string) {
+		if it, found := items[id]; found && it.MergedInto != nil {
+			id = *it.MergedInto
+		}
+		used[id] = true
+	}
+	for _, e := range tables.Entries {
+		if l, found := lists[e.ListID]; found && (l.OwnerPersonID == nil || *l.OwnerPersonID == personID) {
+			mark(e.ItemID)
+		}
+	}
+	for _, f := range tables.Flags {
+		mark(f.ItemID)
+	}
+	for _, st := range tables.Staples {
+		mark(st.ItemID)
+	}
+	for _, p := range tables.Proposals {
+		mark(p.ItemID)
+	}
+	return used
+}
+
 func indexed(tables fold.Tables) (map[string]fold.List, map[string]fold.Item) {
 	lists := map[string]fold.List{}
 	for _, l := range tables.Lists {
@@ -227,9 +257,10 @@ func (s *Service) WebHistory(ctx context.Context, sc domain.Scope, month string)
 	return &v, nil
 }
 
-// WebItems is every item the family has that is not retired or merged away,
-// by name, the never bought ones too; search narrows it to the names that
-// hold the text.
+// WebItems is every item the person has met that is not retired or merged
+// away, by name, the never bought ones too; search narrows it to the names
+// that hold the text. What another person typed on a list of their own and
+// nowhere else is not among them.
 func (s *Service) WebItems(ctx context.Context, sc domain.Scope, search string) ([]WebItem, error) {
 	if sc.IsGuest() {
 		return nil, domain.ErrForbidden
@@ -252,8 +283,9 @@ func (s *Service) WebItems(ctx context.Context, sc domain.Scope, search string) 
 				}
 			}
 		}
+		used := usedItems(tables, lists, items, sc.PersonID)
 		for _, it := range tables.Items {
-			if it.ArchivedAt != nil || it.MergedInto != nil {
+			if it.ArchivedAt != nil || it.MergedInto != nil || !used[it.ID] {
 				continue
 			}
 			if want != "" && (it.NormName == nil || !strings.Contains(*it.NormName, want)) {

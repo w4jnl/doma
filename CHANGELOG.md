@@ -6,6 +6,11 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **All items shows only what you have met.** A name someone typed on a list of their own, and
+  nowhere else, no longer appears in All items for the rest of the family, on the phone or in
+  the browser. It appears once it is on a list you can see or kept at a home. The name is
+  still part of the household's items and of an export.
+
 - **The guest's Clear asks in place too**, as the member's does, with or without script.
 
 - **A phone no longer empties itself over a wrong clock.** The iPhone app took any refusal to
