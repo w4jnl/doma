@@ -152,11 +152,11 @@ enum ListActions {
             p.unit = parsed.unit.isEmpty ? "x" : parsed.unit
         }
         if home != row.forHomeID {
+            // the edit names the home, or says there is none; a struck row stays struck
             p.forHomeID = home
-            try session.record(Kind.entryAdded, p)
-        } else {
-            try session.record(Kind.entryEdited, p)
+            p.namesHome = true
         }
+        try session.record(Kind.entryEdited, p)
     }
 
     static func rename(_ row: EntryRow, to name: String, in session: Session) throws {

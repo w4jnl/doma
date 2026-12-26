@@ -104,9 +104,53 @@ struct EntryPayload: Codable, Sendable {
     var forHomeID: String?
     var sort: Double?
     var beforeHLC: String?
+    /// On entry.edited: the edit names the entry's home, forHomeID or, written as an explicit
+    /// null, none. Without it the key is left out and the home stays as it was, which is what
+    /// an older app sends.
+    var namesHome = false
     enum CodingKeys: String, CodingKey {
         case note, qty, unit, sort
         case listID = "list_id", itemID = "item_id", forHomeID = "for_home_id", beforeHLC = "before_hlc"
+    }
+
+    init(listID: String, itemID: String? = nil, note: String? = nil, qty: Double? = nil, unit: String? = nil, forHomeID: String? = nil, sort: Double? = nil, beforeHLC: String? = nil) {
+        self.listID = listID
+        self.itemID = itemID
+        self.note = note
+        self.qty = qty
+        self.unit = unit
+        self.forHomeID = forHomeID
+        self.sort = sort
+        self.beforeHLC = beforeHLC
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        listID = try c.decode(String.self, forKey: .listID)
+        itemID = try c.decodeIfPresent(String.self, forKey: .itemID)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        qty = try c.decodeIfPresent(Double.self, forKey: .qty)
+        unit = try c.decodeIfPresent(String.self, forKey: .unit)
+        forHomeID = try c.decodeIfPresent(String.self, forKey: .forHomeID)
+        sort = try c.decodeIfPresent(Double.self, forKey: .sort)
+        beforeHLC = try c.decodeIfPresent(String.self, forKey: .beforeHLC)
+        namesHome = c.contains(.forHomeID)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(listID, forKey: .listID)
+        try c.encodeIfPresent(itemID, forKey: .itemID)
+        try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(qty, forKey: .qty)
+        try c.encodeIfPresent(unit, forKey: .unit)
+        if namesHome, forHomeID == nil {
+            try c.encodeNil(forKey: .forHomeID)
+        } else {
+            try c.encodeIfPresent(forHomeID, forKey: .forHomeID)
+        }
+        try c.encodeIfPresent(sort, forKey: .sort)
+        try c.encodeIfPresent(beforeHLC, forKey: .beforeHLC)
     }
 }
 

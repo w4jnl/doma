@@ -217,6 +217,34 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual([cola.name, cola.note, cola.forHomeID ?? ""], ["cola (zero)", "", "G"])
     }
 
+    /// The home is changed in Edit: a struck row stays struck, "No home" takes the home away,
+    /// and an edit that leaves the home alone says nothing about it.
+    func testEditingTheHomeOfAStruckRowLeavesItStruck() throws {
+        let s = try session()
+        _ = try ListActions.add("melk 2", to: "L1", in: s)
+        try ListActions.toggle(try XCTUnwrap(rows(s).first), on: "L1", in: s)
+        var row = try XCTUnwrap(rows(s).first)
+        XCTAssertTrue(row.isChecked)
+        try ListActions.editLine(row, text: ListActions.editLine(of: row), home: "G", on: "L1", in: s)
+        row = try XCTUnwrap(rows(s).first)
+        XCTAssertEqual([row.forHomeID ?? "", row.detail], ["G", "2x"])
+        XCTAssertTrue(row.isChecked, "the row is still struck")
+        try ListActions.editLine(row, text: "melk 3x", home: "G", on: "L1", in: s)
+        row = try XCTUnwrap(rows(s).first)
+        XCTAssertEqual([row.forHomeID ?? "", row.detail], ["G", "3x"], "an edit that does not touch the home keeps it")
+        try ListActions.editLine(row, text: ListActions.editLine(of: row), home: nil, on: "L1", in: s)
+        row = try XCTUnwrap(rows(s).first)
+        XCTAssertNil(row.forHomeID, "No home takes it away")
+        XCTAssertTrue(row.isChecked)
+        let sent = try s.store.outbox(s.scope!, limit: 100).filter { $0.body["kind"]?.stringValue == Kind.entryEdited }.map { $0.body["payload"] ?? .null }
+        XCTAssertEqual(sent.map { $0["for_home_id"] }, [.string("G"), nil, .null], "an id, nothing, an explicit null")
+        XCTAssertFalse(try s.store.outbox(s.scope!, limit: 100).dropFirst(4).contains { $0.body["kind"]?.stringValue == Kind.entryAdded }, "never an add")
+        let v = Validator(schema: EventSchemaTests.schema)
+        for p in sent {
+            XCTAssertEqual(v.check(p, against: EventSchemaTests.schema["kinds"]![Kind.entryEdited]!, at: "entry.edited"), [])
+        }
+    }
+
     /// What goes into the outbox is within the server's limits, so a pasted paragraph or a long
     /// code is not refused: the name is cut and its rest is the note, a card's value is cut.
     func testLongTextsAreCutBeforeTheyAreRecorded() throws {

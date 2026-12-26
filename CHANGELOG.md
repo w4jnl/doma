@@ -117,6 +117,10 @@ updates this file first. Dates are the tag dates.
   stamped more than a day ahead is refused.
 - **The household's list stays the household's.** A member could make a shared list or card
   their own by sending its creation again; the owner is now fixed by the first one.
+- **Changing the home in Edit keeps a struck row struck, and "No home" works.** A home changed
+  in a row's Edit was sent as a new add, which put a struck row back on the list, and choosing
+  "No home" did nothing. An edit now carries the home: an id sets it, none takes it away, and an
+  edit from an older app leaves it as it was.
 
 ## 0.9.0 (2026-11-16)
 

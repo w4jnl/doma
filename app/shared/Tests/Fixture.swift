@@ -123,7 +123,14 @@ enum Fixture {
                 let before = HLC(wall: wall - Int64(Int.random(in: 0..<80, using: &rng)), device: dev == 0 ? "a" : "b")
                 add(dev, Kind.entryCleared, ["list_id": .string(pick(listIDs)), "before_hlc": .string(before.description)])
             case 14:
-                add(dev, Kind.entryEdited, ["list_id": .string(pick(listIDs)), "item_id": .string(pick(itemIDs)), "qty": .number(Double(Int.random(in: 1...9, using: &rng))), "unit": .string("x"), "note": .string("edited")])
+                var p: [String: JSONValue] = ["list_id": .string(pick(listIDs)), "item_id": .string(pick(itemIDs)), "qty": .number(Double(Int.random(in: 1...9, using: &rng))), "unit": .string("x"), "note": .string("edited")]
+                // an edit may name the entry's home, say there is none, or leave it
+                switch Int.random(in: 0..<4, using: &rng) {
+                case 0: p["for_home_id"] = .string(pick(homeIDs))
+                case 1: p["for_home_id"] = .null
+                default: break
+                }
+                add(dev, Kind.entryEdited, p)
             case 15:
                 add(dev, Kind.entryMoved, ["list_id": .string(pick(listIDs)), "item_id": .string(pick(itemIDs)), "sort": .number(Double(Int.random(in: 0..<10, using: &rng)))])
             case 16:
