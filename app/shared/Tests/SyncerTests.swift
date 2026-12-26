@@ -252,6 +252,22 @@ final class SyncerTests: XCTestCase {
 
     // MARK: the session
 
+    /// Stamps stay in order across launches: a new session's clock starts after the newest
+    /// stamp in the log, even one ahead of this phone's wall clock.
+    func testTheClockStartsAfterTheNewestStampInTheLog() throws {
+        let store = try DomaStore.inMemory()
+        try store.saveContext(ServerContext(serverID: "S1", baseURL: URL(string: "https://doma.example")!, credentialID: "C1", personID: "pa", displayName: "Jaro", createdAt: 1))
+        try store.upsertHousehold(HouseholdRow(serverID: "S1", id: "H1", name: "De Vries", timezone: "", stalenessDays: nil, role: "owner"))
+        let ahead = HLC(wall: millis(Date()) + 3_600_000, counter: 7, device: "C1")
+        try store.applyRemote([SyncEvent(seq: 1, id: "l1", personID: "pa", hlc: ahead.description, kind: Kind.listCreated, payload: ListPayload(listID: "L1", name: "Shopping", isDefault: true).jsonValue)], scope: scope, clock: nil)
+        XCTAssertEqual(try store.newestStamp(serverID: "S1"), ahead)
+        XCTAssertNil(try store.newestStamp(serverID: "S2"))
+        let relaunched = Session(store: store)
+        let minted = try XCTUnwrap(relaunched.clock).next()
+        XCTAssertGreaterThan(minted, ahead, "the next stamp is after what this device already wrote")
+        XCTAssertEqual(minted.device, "C1")
+    }
+
     func testAStoreThatDoesNotOpenIsSaidAndNotReplaced() throws {
         let broken = Session.live(path: { "/dev/null/doma.sqlite" })
         XCTAssertNotNil(broken.storeProblem)

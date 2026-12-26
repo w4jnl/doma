@@ -172,7 +172,11 @@ final class Session {
             kept.append(c)
             all += hs
             if clocks[c.serverID]?.device != c.credentialID {
-                clocks[c.serverID] = HLCClock(device: c.credentialID)
+                // a new clock starts after every stamp this device holds for that server, its
+                // own from before the launch among them, so stamps never run backwards
+                let clock = HLCClock(device: c.credentialID)
+                if let newest = try? store.newestStamp(serverID: c.serverID) { clock.observe(newest) }
+                clocks[c.serverID] = clock
             }
         }
         contexts = kept

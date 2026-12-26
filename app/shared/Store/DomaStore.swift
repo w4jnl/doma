@@ -288,6 +288,14 @@ final class DomaStore: Sendable {
         try importSnapshot(db, Tables(), seq: 0, scope: scope)
     }
 
+    /// The newest stamp in a server's log on this device, its own events among them: where
+    /// the clock for that server starts, so a stamp made after a relaunch is after all of them.
+    func newestStamp(serverID: String) throws -> HLC? {
+        try db.read { db in
+            try String.fetchOne(db, sql: "SELECT MAX(hlc) FROM events WHERE server_id = ?", arguments: [serverID]).flatMap { HLC(parsing: $0) }
+        }
+    }
+
     // MARK: the tables
 
     func tables(_ scope: Scope) throws -> Tables {
