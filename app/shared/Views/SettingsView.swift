@@ -126,7 +126,9 @@ struct SettingsView: View {
             .listRowBackground(FamilyView.rowGround)
             .listRowSeparatorTint(Tokens.line)
             Section {
-                Toggle(isOn: Binding(get: { lockWithBiometrics }, set: setLock)) {
+                // a closure, not the method itself: Swift 6.3 (Xcode 26) crashes making the thunk for a
+                // method passed as a binding's setter
+                Toggle(isOn: Binding(get: { lockWithBiometrics }, set: { on in setLock(on) })) {
                     Text((lockKind ?? .passcode).title)
                 }
                 .tint(Tokens.accent)
