@@ -1,5 +1,5 @@
 {{define "list"}}
-<div id="list" hx-get="/g/{{.Data.Link}}/list" hx-trigger="every 10s" hx-swap="outerHTML">
+<div id="list" hx-get="/g/{{.Data.Link}}/list{{if .Data.Arm}}?arm=clear{{end}}" hx-trigger="every 10s" hx-swap="outerHTML">
   {{if .Data.View.Entries}}
   <ul class="dm-rows dm-list">
     {{range .Data.View.Entries}}
@@ -14,9 +14,16 @@
     {{end}}
   </ul>
   {{if .Data.AnyChecked}}
-  <form method="post" action="/g/{{.Data.Link}}/clear" hx-post="/g/{{.Data.Link}}/clear" hx-target="#list" hx-swap="outerHTML" hx-confirm="{{t "Really clear?"}}">
-    <button class="dm-button dm-button-quiet" type="submit">{{t "Clear"}}</button>
-  </form>
+  {{if .Data.Arm}}
+  <div class="dm-row-actions">
+    <form method="post" action="/g/{{.Data.Link}}/clear" hx-post="/g/{{.Data.Link}}/clear" hx-target="#list" hx-swap="outerHTML">
+      <button class="dm-button dm-button-danger" id="clear" type="submit">{{t "Really clear?"}}</button>
+    </form>
+    <a class="dm-quiet-link dm-keep" href="/g/{{.Data.Link}}" hx-get="/g/{{.Data.Link}}/list" hx-target="#list" hx-swap="outerHTML">{{t "Keep it"}}</a>
+  </div>
+  {{else}}
+  <a class="dm-button dm-button-quiet" id="clear" href="/g/{{.Data.Link}}?arm=clear" hx-get="/g/{{.Data.Link}}/list?arm=clear" hx-target="#list" hx-swap="outerHTML">{{t "Clear"}}</a>
+  {{end}}
   {{end}}
   {{else}}
   <p class="dm-muted">{{t "Nothing on the list."}}</p>
