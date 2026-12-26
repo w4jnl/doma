@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/w4jnl/doma/internal/auth"
 	"github.com/w4jnl/doma/internal/db"
@@ -286,5 +285,3 @@ func (s *Service) Backup(ctx context.Context, keyFile, photosDir string) (string
 	s.log.Info("backup written", "path", path)
 	return path, nil
 }
-
-var _ = time.Now

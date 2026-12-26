@@ -31,11 +31,11 @@ This document specifies a family household app — shared and personal shopping 
 
 | Concern | Choice |
 | --- | --- |
-| Server language | Go 1.23+, stdlib first, `internal/` packages, no global state, `context.Context` on every I/O path |
-| Logging | `log/slog`, JSON by default; `-d` switches to debug level and the colourised text handler (`MatusOllah/slogcolor`); every request log carries `req_id`, `household_id`, `person_id` when known |
+| Server language | Go (the version `go.mod` names), stdlib first, `internal/` packages, no global state, `context.Context` on every I/O path |
+| Logging | `log/slog`, JSON by default; `-d` switches to debug level and the colourised text handler (`SladkyCitron/slogcolor`); every request log carries `req_id`, `household_id`, `person_id` when known |
 | HTTP | `net/http` ServeMux with method patterns, middleware as `func(http.Handler) http.Handler` |
 | Database | SQLite via `modernc.org/sqlite`, WAL, one writer; all queries through `sqlc` from `internal/db/queries/*.sql` |
-| Migrations | `amacneil/dbmate` as a library, embedded timestamped SQL, applied at startup; `db/schema.sql` dumped for sqlc |
+| Migrations | timestamped SQL files in dbmate's format, embedded and applied at startup by a small migrator of our own; `db/schema.sql` dumped for sqlc |
 | Web pages | `html/template` + htmx 2.x vendored, one CSS file with design tokens, no build step |
 | Config | TOML file + `DOMA_*` env overrides; secrets never logged |
 | Errors | `%w` wrapping, sentinel errors per package, RFC 7807 `application/problem+json` on the API |
@@ -56,7 +56,7 @@ A new member goes from App Store to a working shared list in under a minute, wit
 **Onboarding**
 
 1. The operator runs `doma serve` once; the first browser visit shows a setup page that creates the admin login (name, password, confirm) and the first household. The page never appears again.
-2. The admin, or any owner from the app, creates a household: name, home timezone, first home name. Two fields and a button.
+2. The admin creates a household on the admin pages: name, home timezone, first home name. Two fields and a button.
 3. An owner taps **Invite** in the app's Family screen and chooses a role (member or owner). The app shows a QR code and a share button for the link. The invite is valid for 7 days and one use; the owner can revoke it from the same screen.
 4. The new member installs the app from the App Store. First launch shows one screen: *Scan your family's invite*, with a camera view and a *Paste a link* fallback. Scanning registers the device (a key pair generated on the phone), creates the person on that server if the device is new to it, and adds the membership. A device that already belongs to the household, after a reinstall that kept its key, gets its membership back from any valid invite of that household and the invite stays unused.
 5. The member lands on the household's list screen with the shared lists already populated. Personal lists start empty with one line of help.
@@ -110,33 +110,46 @@ The server has four transports that never touch the database: the sync API used 
 
 ```
 cmd/doma/                 main: serve (the only subcommand), -d, --config
+cmd/domaload/             the load check: many Go clients against a doma under test
 internal/config/          TOML + DOMA_* env, validation, redaction
-internal/domain/          Household, Person, Credential, Membership, Home, Spot, Item, List, Entry, Flag, Photo, Event, Scope, Role, ids
-internal/db/              open, pragmas, WAL, busy_timeout; generated sqlc code
-internal/db/migrations/   YYYYMMDDHHMMSS_name.sql, embedded, dbmate; schema.sql dumped for sqlc
+internal/domain/          Household, Person, Credential, Membership, Scope, Role, ids, the hybrid clock, name and quantity parsing, errors
+internal/db/              open, pragmas, WAL, busy_timeout, the migrator; generated sqlc code
+internal/db/migrations/   YYYYMMDDHHMMSS_name.sql, embedded; schema.sql dumped for sqlc
 internal/db/queries/      *.sql by table; every query on a household table takes household_id
-internal/fold/            the event fold: apply(event, tables) for every kind; pure, no I/O; fixture tests
-internal/service/         households.go persons.go invites.go guests.go sync.go lists.go homes.go trips.go photos.go admin.go
-internal/auth/            devicekey.go (signature check), session.go (admin), guest.go, scope middleware
-internal/http/            server.go router.go middleware/ (reqid, log, recover, csrf, scope)
-internal/http/sync/       POST /sync/v1, cursors, snapshot download
-internal/http/api/        /api/v1 handlers, problem.go, openapi.yaml
-internal/http/web/        guest pages, admin pages, setup page; templates/, static/ (tokens.css, fonts, doma.css, htmx.min.js, the icon sprite)
-internal/push/            APNs token auth, device token registry, coalescing
-internal/photos/          disk store per household, quota, thumbnails
-internal/export/          household → markdown + JSON archive
+internal/events/          the event schema, embedded, and its validator
+internal/fold/            the event fold: apply(event, store) for every kind; pure, no I/O; fixture and property tests
+internal/foldsql/         the fold's store over SQLite: append to the log, read and write the tables
+internal/service/         everything the transports call: households, persons, invites, guests, sync, snapshots, export, photos, push, logos, vision, and the web client's reads and writes (web*.go)
+internal/auth/            devicekey.go (signature check), session.go (browser sessions), password.go, totp.go, proxy.go
+internal/bus/             in-process: a household changed
+internal/http/            server.go (the one mux), middleware/ (request id, log, recover, headers, client address)
+internal/http/sync/       POST /sync/v1, snapshot download
+internal/http/api/        /api/v1 handlers, the signature and scope check, problem.go, openapi.yaml
+internal/http/photos/     photo upload and download
+internal/http/cards/      card logo download
+internal/http/web/        the member web client, guest pages, admin pages, setup page; templates/, static/ (tokens.css, fonts, doma.css, doma.js, htmx.min.js, the icon sprite)
+internal/push/            APNs token auth, device token registry, coalescing, the words
+internal/photo/           decode, re-encode, scale, thumbnail
+internal/logos/           the logo.dev client and worker, behind logos.enabled
+internal/vision/          the vision model clients and worker, behind vision.enabled
+internal/secrets/         the keyring that seals the APNs key and the TOTP secret
+internal/ratelimit/       the limiter behind every per-minute bound
 internal/metrics/         Prometheus collectors
-docs/                     event-schema.json, fixtures/fold.json, deploy/ (systemd, compose, traefik)
+internal/qr/              the invite and sign-in QR as SVG
+internal/logging/         slog setup, the level switch
+internal/client/          a Go client of a doma, for tests, the e2e smoke and the load check
+internal/version/         the build's version
+docs/                     event-schema.json, fixtures/fold.json, deploy/ (systemd, compose, traefik, authelia)
 docs/design-system/       README.md (brand and UI rules), tokens.json (source of truth), tokens.py → tokens.css, fonts/
 assets/brand/             marks, lockups, wordmark, tiles, app icon, hero and social; gen.py, render.py
 assets/icons/             the pictograms, one SVG each plus the sprite doma-icons.svg; gen.py
 ```
 
-**Apps, under `app/`** (nt's layout: two XcodeGen projects over one shared tree, `#if os` where the platforms differ)
+**App, under `app/`** (nt's layout: one XcodeGen project over a shared tree; iPhone only)
 
 ```
 app/ios/                  project.yml (XcodeGen), Doma/ (the iOS target, its Assets.xcassets with AppIcon), DomaTests/, ExportOptions.plist, Local.xcconfig.example
-app/shared/               DomaKit, compiled into both targets
+app/shared/               DomaKit, compiled into the app and its tests
 app/shared/Store/         GRDB schema mirrored from the server's household tables, keyed by (server_id, household_id)
 app/shared/Fold/          Swift port of internal/fold, tested against ../../docs/fixtures/fold.json by path
 app/shared/Sync/          outbox, cursor per (server, household), SyncClient (URLSession), background refresh, push handling
@@ -157,7 +170,7 @@ app/shared/Design/        Tokens.swift mirroring tokens.json, glyphs, the custom
 
 ## Data model and tenancy
 
-Nineteen tables. Four are instance-level (persons, credentials, households, admin), the rest hang off a household and carry `household_id` on every row. The materialised tables below `events` are a cache: the fold can rebuild them from the log, and a test proves it.
+Twenty-one tables. Four are instance-level (persons, credentials, households, admin), the rest hang off a household and carry `household_id` on every row. The materialised tables below `events` are a cache: the fold can rebuild them from the log, and a test proves it.
 
 **Identity (instance level)**
 
@@ -228,6 +241,8 @@ The server adds `seq`, `person_id`, `credential_id` and `received_at` on append.
 | `item.archived` | `item_id` | sets `archived_at` to the stamp: the item is out of sight while typing, in *Recent* and in History, its purchases kept; an `item.named` that resolves to it, or a merge into it, clears `archived_at` again |
 | `list.created` / `list.renamed` / `list.archived` | `list_id`, `name`, `colour`, `owner_person_id`, `kind` (create only) | add-wins for create, which also fixes the kind; LWW on name and colour; archive wins over rename |
 | `entry.added` | `list_id`, `item_id`, `note`, `qty`, `unit`, `for_home_id` | add-wins among open entries on (`list_id`, `item_id`); if an open entry exists and is checked, clear `checked_hlc` (re-adding unchecks); if only cleared entries exist, a new entry row is created; LWW on `note`, `qty`, `unit` |
+| `entry.edited` | `list_id`, `item_id`, `note`, `qty`, `unit` | replaces the open entry's note, quantity and unit, in stamp order with the key's other events; nothing when no entry is open |
+| `entry.moved` | `list_id`, `item_id`, `sort` | the open entry's place on the list, the latest stamp standing; what a drag writes |
 | `entry.checked` / `entry.unchecked` | `list_id`, `item_id` | LWW on `hlc` between the two kinds; an `added` newer than `checked` unchecks |
 | `entry.cleared` | `list_id`, `before_hlc` | sets `cleared_hlc` on entries checked before `before_hlc`; a cleared entry is a purchase record, never changed or deleted; an `added` newer than `cleared` creates a new entry |
 | `entry.removed` | `list_id`, `item_id` | takes the open entry off the list with no record: the row goes and nothing is counted; a remove older than the add that opened the entry has nothing to take, and an `added` newer than `removed` creates a new entry |
@@ -303,7 +318,7 @@ A list is a blank screen with one add control; the item catalog does the rest. T
 **History and quantities**
 
 - A purchase is an entry that was checked and then cleared. It keeps item, `qty`, `unit`, `note`, `for_home_id`, who added it, who checked it and both times. Entries are never deleted, never pruned, and never reused: re-adding an item after clearing creates a new entry.
-- Quantities are parsed on add as described above and can be corrected with *Bought…* before clearing. Unparsed text stays in `note`, so nothing typed is lost.
+- Quantities are parsed on add as described above and can be corrected with *Edit* before clearing. Unparsed text stays in `note`, so nothing typed is lost.
 - The history surfaces in *Recent* under each list, in the *last bought* hint on autocomplete rows, and on the History screen, one level under the Lists overview: one month at a time, stepped back and forth under the title, opening on the latest month with a purchase, with the month's purchases per item (how many times, the totals of `qty` by `unit`, when last), per home, and who shopped, named as the family knows them. It reads the same cleared rows on the device; no event is made for it, so every phone shows the same.
 - History is also where the family tidies its items. A swipe on an item row offers *Rename*, in the row, and *Merge into…*: the row becomes a field, the catalog's matches for the typed name follow under it as under the add bar, and a tap on one, armed in place since a merge is one way, folds the item into it (`item.merged`). Both fix every month at once, because the history reads the item's current name and a merged item reads through. *Retire*, armed in place, is for an item the family does not want to see again: it leaves autocomplete, the usual items, *Recent* and the History screen (`item.archived`); its purchases stay in the store, the export and the snapshot, and the item comes back with them when someone types its name again in full or merges into it. *All items*, a row at History's foot, opens every item the family has that is not retired or merged away, the never bought ones too, by name with a search field and the same three on a swipe: the place for a tidy-up no single month can offer. Owners and members; guests have no History.
 - The history is in every export as `purchases.csv` (one row per cleared entry) and in the household snapshot, so pruning old events loses nothing a family can see.
@@ -434,9 +449,9 @@ There is no Mac app. On a Mac, as on any computer, a member uses the web client 
 
 Five tabs, at most one list and one detail per screen, no screen with more than one text field apart from Scan and Add a card. Anything that does not fit is a long-press item or a Settings row, not a new screen.
 
-## Web: guest view, admin pages, later web client
+## Web: guest view, admin pages, web client
 
-The server renders three page sets with `html/template` and htmx on the same service layer the API uses: the guest view a family shares, the admin pages only the operator sees, and the setup page that appears once.
+The server renders four page sets with `html/template` and htmx on the same service layer the API uses: the guest view a family shares, the admin pages only the operator sees, the setup page that appears once, and the web client a member uses at a computer.
 
 **Guest view** (`/g/{token}`)
 
@@ -561,7 +576,6 @@ key_file = "/var/lib/doma/apns.p8"      # encrypted at rest after first start
 key_id = ""
 team_id = ""
 topic = "nl.w4j.doma"                   # the app's bundle id
-sandbox = false
 [invites]
 default_days = 7
 guest_default_days = 7
@@ -605,7 +619,7 @@ proxy_logout_url = ""                   # the proxy's logout page, where Sign ou
 
 **Packaging**
 
-- Server: `goreleaser` builds `doma_{version}_linux_{amd64,arm64}` and a `FROM scratch` image `ghcr.io/w4jnl/doma` with `/doma` and CA certificates; `docs/deploy/` has `doma.service` (systemd, `DynamicUser=yes`, `StateDirectory=doma`), `compose.yaml` (also what a Portainer stack takes), a Traefik snippet that terminates TLS and forwards everything, and under `docs/deploy/authelia/` a compose stack with Traefik and Authelia. The server authenticates every route itself; the proxy may add its own sign-in in front of the admin pages only (`/`, `/setup`, `/admin`), never in front of the invite and guest links, `/static/`, the API, sync, the photos or the probes, which phones on mobile data and the apps must reach without a browser. With `admin.auth = "password"`, the default, the proxy's sign-in comes before doma's own; with `admin.auth = "proxy"` doma takes the admin from the proxy's `Remote-User` and asks for nothing more.
+- Server: `goreleaser` builds `doma_{version}_linux_{amd64,arm64}` and a `FROM scratch` image `ghcr.io/w4jnl/doma` with `/doma` and CA certificates; `docs/deploy/` has `doma.service` (systemd, `DynamicUser=yes`, `StateDirectory=doma`), `compose.yaml` (also what a Portainer stack takes), a Traefik snippet that terminates TLS and forwards everything, and under `docs/deploy/authelia/` a compose stack with Traefik and Authelia. The server authenticates every route itself; the proxy may add its own sign-in in front of the admin pages only (`/setup`, `/admin`), never in front of the front door `/`, the invite and guest links, `/static/`, the API, sync, the photos or the probes, which phones on mobile data and the apps must reach without a browser. With `admin.auth = "password"`, the default, the proxy's sign-in comes before doma's own; with `admin.auth = "proxy"` doma takes the admin from the proxy's `Remote-User` and asks for nothing more.
 - Backup = the DB file, the photos directory and `secret.key`; `/admin/server` has *Back up now*, which uses the SQLite online backup API and writes a dated zip next to the DB. Restore = stop doma, `scripts/restore.sh <zip> <empty data directory>` (the three parts back where the server expects them; with the container, unzipped into the empty volume), start doma on that directory; every household, device and photo and the admin's second step come back, and the phones carry on with their keys. `make e2e` drills exactly this against a throwaway server.
 - Apps: `make ios-build`, `make ios-testflight` as in nt; TestFlight for the family and the second family through phases 0–2, the App Store as the last feature of phase 3 so strangers install from the store. Bundle id `nl.w4j.doma`; the App Store listing name is a qualified form such as "Doma – lists, homes, trips" because "Doma" alone is taken (see open decisions); the listing opens on the Scan screen and includes a demo household so review can exercise the app without a server.
 
@@ -629,15 +643,15 @@ Phase 0 is the biggest and the only one with a fixed shape; phases 1 and 2 are s
 
 **Phase 0 — server and lists** (gate: the family's shared list runs on doma for two weeks and ShopShop is deleted)
 
-- [ ] Brand kit in the repos as delivered: `docs/design-system/`, `assets/brand/`, `assets/icons/`, `make brand`; `app/shared/Design/Tokens.swift` and its drift test; the custom SF Symbols from the pictogram files
-- [ ] Server skeleton: `serve`, config, migrations for every table above, sqlc queries, setup page, admin login
-- [ ] Identity: persons, credentials, device-key signature middleware, invites with QR, memberships and roles, scope middleware
-- [ ] Fold package with the fixture; events for items, lists, entries with qty and unit parsing and the purchase history; `POST /sync/v1` with cursors and limits
-- [ ] Snapshot job, retention, export zip
-- [ ] APNs silent push with coalescing; `push.enabled = false` path verified to make zero outbound calls
-- [ ] Apps: DomaKit store, Swift fold against the fixture, outbox and sync client, Scan screen, Lists and List screens with every ShopShop behaviour, Family screen with invite and member management
-- [ ] Admin pages: households, household detail, server
-- [ ] Cross-tenant and cross-person suites, e2e smoke, TestFlight build
+- [x] Brand kit in the repos as delivered: `docs/design-system/`, `assets/brand/`, `assets/icons/`, `make brand`; `app/shared/Design/Tokens.swift` and its drift test; the custom SF Symbols from the pictogram files
+- [x] Server skeleton: `serve`, config, migrations for every table above, sqlc queries, setup page, admin login
+- [x] Identity: persons, credentials, device-key signature middleware, invites with QR, memberships and roles, scope middleware
+- [x] Fold package with the fixture; events for items, lists, entries with qty and unit parsing and the purchase history; `POST /sync/v1` with cursors and limits
+- [x] Snapshot job, retention, export zip
+- [x] APNs silent push with coalescing; `push.enabled = false` path verified to make zero outbound calls
+- [x] Apps: DomaKit store, Swift fold against the fixture, outbox and sync client, Scan screen, Lists and List screens with every ShopShop behaviour, Family screen with invite and member management
+- [x] Admin pages: households, household detail, server
+- [x] Cross-tenant and cross-person suites, e2e smoke, TestFlight build
 
 **Phase 1 — homes and trips** (gate: one trip between two homes with nothing bought twice and nothing missing)
 
@@ -665,11 +679,11 @@ Phase 0 is the biggest and the only one with a fixed shape; phases 1 and 2 are s
 
 **Phase 4 — cards** (gate: the family pays with a card from doma for two weeks and the old wallet app is deleted)
 
-- [ ] Server: the `cards` table, the four card events in the fold and the fixture, the sync filter and the cross-person suite on cards, `cards.csv` in the export, the snapshot
-- [ ] Apps: the barcode encoder with its round-trip test, the scanner widened for Add a card, Paste from a picture, the Cards, Card and Add a card screens with the card glyph on lists, the bundled shop table and its generator, snapshots in light and dark
-- [ ] Logos: `internal/logos` behind `logos.enabled`, the `card.logo` event, the logo route, the egress gate on the third file
-- [ ] Sections that collapse to their header on the home screen, remembered on the device
-- [ ] Sections for staples: `section` on `staple.added` in both folds and the fixture, the column, the headers with Move to, the drag across them and the `+` on the home screen, the web client's home under the same headers
+- [x] Server: the `cards` table, the four card events in the fold and the fixture, the sync filter and the cross-person suite on cards, `cards.csv` in the export, the snapshot
+- [x] Apps: the barcode encoder with its round-trip test, the scanner widened for Add a card, Paste from a picture, the Cards, Card and Add a card screens with the card glyph on lists, the bundled shop table and its generator, snapshots in light and dark
+- [x] Logos: `internal/logos` behind `logos.enabled`, the `card.logo` event, the logo route, the egress gate on the third file
+- [x] Sections that collapse to their header on the home screen, remembered on the device
+- [x] Sections for staples: `section` on `staple.added` in both folds and the fixture, the column, the headers with Move to, the drag across them and the `+` on the home screen, the web client's home under the same headers
 - [ ] App Store, last: the listing under the qualified name, the demo household for review, submission (gate: a second family installs from the store)
 
 **Open decisions** (defaults the agent takes unless overruled)

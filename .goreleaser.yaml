@@ -32,6 +32,10 @@ archives:
     files:
       - README.md
       - CHANGELOG.md
+      - LICENSE
+      - NOTICE
+      - scripts/restore.sh
+      - docs/deploy/authelia/**
       - docs/deploy/doma.service
       - docs/deploy/doma.toml.example
       - docs/deploy/compose.yaml

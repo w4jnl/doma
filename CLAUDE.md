@@ -55,8 +55,7 @@ github.com/w4jnl/nt; vink is the structural baseline for the server and nt for t
   Dutch and Slovak; the UI tests in `app/ios/DomaUITests` against the throwaway server
   `scripts/ui-test.sh` starts, the snapshot tests in `app/shared/Tests/SnapshotTests.swift` with
   their pictures under `Snapshots/`, and the hooks they use in `Identity/UITestHooks.swift`; the
-  TestFlight path (`make ios-testflight`, the push entitlement, `app/ios/README.md`), which
-  waits for the team id and the App Store Connect record. Phase 1 on the server: photos under
+  TestFlight path (`make ios-testflight`, the push entitlement, `app/ios/README.md`). Phase 1 on the server: photos under
   `internal/photo` (decode, re-encode, scale, thumbnail) and `internal/http/photos` (the upload
   for an accepted `photo.added`, the picture and its thumbnail for a member's signed request or
   a link the server signs for an hour), retention per spot, the quota before and after the
@@ -126,11 +125,11 @@ hybrid logical clock, never device wall time; ids are ULIDs; the materialised ta
 the fold can rebuild from the log, and a test proves it.
 
 ## House conventions
-- Go 1.23+, cgo-free, `internal/` packages, stdlib first; go-webauthn is the one authentication library, for passkeys. `net/http` ServeMux with method
+- Go (the version `go.mod` names), cgo-free, `internal/` packages, stdlib first; go-webauthn is the one authentication library, for passkeys. `net/http` ServeMux with method
   patterns; middleware as `func(http.Handler) http.Handler`. One subcommand, `serve`; no CLI for
   anyone else, the admin works in the browser.
 - SQLite through `modernc.org/sqlite` in WAL mode with one writer; every query through `sqlc`
-  from `internal/db/queries/*.sql`; migrations are embedded dbmate files applied at startup and
+  from `internal/db/queries/*.sql`; migrations are embedded SQL files in dbmate's format, applied at startup by our own migrator and
   `db/schema.sql` is dumped for sqlc. Every query on a household table has `WHERE household_id = ?`
   as its first predicate, and CI greps for it.
 - `internal/fold` is the only code that writes materialised tables from events, pure and
@@ -140,7 +139,7 @@ the fold can rebuild from the log, and a test proves it.
   context; every service method takes it first; handlers are thin and services own transactions.
 - Web pages are `html/template` + vendored htmx 2.x, one hand-written CSS file over `tokens.css`,
   no inline styles (the CSP forbids them), no build step, no external URL anywhere.
-- `log/slog`, JSON by default; `-d` switches to debug and `MatusOllah/slogcolor`. Config is
+- `log/slog`, JSON by default; `-d` switches to debug and `SladkyCitron/slogcolor`. Config is
   `doma.toml` with `DOMA_*` overrides; secrets are never logged.
 - Voice in docs, pages and messages: plain, direct, short sentences; no emoji, no exclamation
   marks; `doma` always lowercase. The family vocabulary only (household, home, spot, item, list,
@@ -179,7 +178,7 @@ the fold can rebuild from the log, and a test proves it.
 - `make build`: `bin/doma` with the version stamped from git.
 - `make run`: `doma serve -d` on a throwaway data directory with a config under `tmp/`.
 - `make test`, `make vet`, `make lint`, `make fmt`, `make generate` (sqlc), `make migrate`
-  (dbmate up and schema dump). One package or one test: `go test ./internal/<pkg> -run <Name>`.
+  (the embedded migrations on a scratch database, then the schema dump). One package or one test: `go test ./internal/<pkg> -run <Name>`.
 - `make e2e`: the end-to-end smoke in `scripts/e2e/`: start the server, create a household,
   accept two invites with the Go test client, sync both ways, flip a flag, derive and commit a
   trip, then join a second household with the same key and hit its device quota; and the

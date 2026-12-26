@@ -51,6 +51,7 @@ func TestOpenPathsNeedNoBrowserSession(t *testing.T) {
 		{http.MethodGet, "/app"},
 		{http.MethodGet, "/app/v/nope"},
 		{http.MethodGet, "/app/passkey/login/begin"},
+		{http.MethodGet, "/"},
 	}
 	for _, c := range open {
 		matched := false
@@ -64,6 +65,14 @@ func TestOpenPathsNeedNoBrowserSession(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(c.method, c.path, strings.NewReader("{}")))
+		if c.path == "/" {
+			// the front door only sends a browser on: to the family's doma, or to the
+			// setup page while nobody has set this one up
+			if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || (loc != "/app" && loc != "/setup") {
+				t.Errorf("GET /: %d to %q, want a redirect to /app", rec.Code, loc)
+			}
+			continue
+		}
 		if loc := rec.Header().Get("Location"); rec.Code/100 == 3 || loc != "" {
 			t.Errorf("%s %s: %d to %q; an open path must not send anyone to a sign-in", c.method, c.path, rec.Code, loc)
 		}

@@ -2,8 +2,10 @@
 #
 # Two routers on one host. The open one, at a higher priority, carries
 # everything a phone, a guest, the apps or a probe reach without a browser
-# sign-in: invite links (/i/), guest links (/g/), the pages' assets
-# (/static/), the apps' API and sync paths, health and metrics. The other
+# sign-in: the front door (/, which only sends a browser on to /app), the
+# family's web client (/app, with its own sign-in), invite links (/i/),
+# guest links (/g/), the pages' assets (/static/), the apps' API, sync,
+# photo and card paths, health and metrics. The other
 # carries the rest, which is the setup page and the admin pages, through
 # Authelia's forward auth. Traefik passes Authelia's Remote-User on and
 # adds a shared secret; doma (admin.auth = proxy) believes the name only
@@ -33,7 +35,7 @@ http:
 
   routers:
     doma-open:   # phones, guests, the apps, probes: no forward auth
-      rule: 'Host(`{{ env "DOMA_HOST" }}`) && (PathPrefix(`/i/`) || PathPrefix(`/g/`) || PathPrefix(`/static/`) || PathPrefix(`/api/`) || PathPrefix(`/sync/`) || PathPrefix(`/photos/`) || PathPrefix(`/cards/`) || PathPrefix(`/app`) || Path(`/healthz`) || Path(`/readyz`) || Path(`/metrics`))'
+      rule: 'Host(`{{ env "DOMA_HOST" }}`) && (PathPrefix(`/i/`) || PathPrefix(`/g/`) || PathPrefix(`/static/`) || PathPrefix(`/api/`) || PathPrefix(`/sync/`) || PathPrefix(`/photos/`) || PathPrefix(`/cards/`) || PathPrefix(`/app`) || Path(`/`) || Path(`/healthz`) || Path(`/readyz`) || Path(`/metrics`))'
       priority: 100
       entryPoints: [websecure]
       service: doma

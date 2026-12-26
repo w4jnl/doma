@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/w4jnl/doma/internal/domain"
@@ -340,5 +339,3 @@ func (a *API) revokeInvite(w http.ResponseWriter, r *http.Request, c *Caller) er
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
-
-var _ = errors.New

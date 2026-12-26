@@ -11,6 +11,7 @@ LDFLAGS    := -s -w -buildid= \
 SQLC_VERSION        := v1.31.1
 GOLANGCI_VERSION    := v2.14.0
 GORELEASER_VERSION  := v2.18.2
+GOVULNCHECK_VERSION := v1.9.0
 
 # Prefer the pinned tool in ./bin, fall back to PATH.
 tool = $(shell test -x $(BIN)/$(1) && echo $(BIN)/$(1) || echo $(1))
@@ -85,7 +86,7 @@ tools:
 	GOBIN=$(BIN) go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 	GOBIN=$(BIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 	GOBIN=$(BIN) go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
-	GOBIN=$(BIN) go install golang.org/x/vuln/cmd/govulncheck@latest
+	GOBIN=$(BIN) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 # The iPhone app: app/ios over app/shared (docs/design.md, "iPhone app"), as nt's. XcodeGen
 # writes the project from project.yml; Local.xcconfig holds the team id for a device build and
@@ -171,4 +172,4 @@ brand: ## regenerate tokens.css, assets/brand and assets/icons (needs fontTools,
 	python3 assets/icons/gen.py
 
 clean:
-	rm -rf $(BIN)/doma tmp dist
+	rm -rf $(BIN)/doma tmp/data tmp/voice tmp/live.json dist

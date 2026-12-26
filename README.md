@@ -4,8 +4,9 @@
 
 doma is the family's household app: shared and personal shopping lists, what is at each home,
 and what to bring from one home to the other. One Go binary with SQLite serves the iPhone
-app, a web client for any browser and a guest page, and nothing leaves your network except a silent push through Apple
-and, if you turn it on, a picture to the vision model you choose; both off by default.
+app, a web client for any browser and a guest page, and nothing leaves your network except what you turn on: a push through Apple, which says
+what a member added, a picture to the vision model you choose, and a shop's name to logo.dev
+for its logo. All three are off by default.
 
 A phone types "melk", taps the match, strikes it in the shop, clears the list; every other phone
 in the household shows the same list a few seconds later, and keeps working in a basement
@@ -81,7 +82,7 @@ What doma does about it:
   personal lists that nobody else can see, even through the log. A tasks list has the same
   mechanics for things to do; done is not bought.
 - **History** from day one: every cleared entry keeps item, quantity, who and when, for the
-  export now and for overviews later.
+  export and for History, month by month.
 - **Homes, spots, flags, trips**: a flag per item per home, have, low or out, fading to unknown
   when nobody has looked for a while; staples a home should always have; out puts the item on
   the list for that home. A spot keeps a picture, taken before leaving, scaled and stripped on
@@ -93,9 +94,10 @@ What doma does about it:
 - **Admin pages** for the operator: households as counts and metadata, the owner invite,
   quotas, export, backup, the APNs key, a second step on sign-in. Never the family's content.
 - **Sync** with a device key per phone, five hundred events a page, snapshots for a phone that
-  was away too long, retention of the log without losing a single purchase.
-- **Push**: one silent notification per phone per thirty seconds through Apple, behind
-  `push.enabled`, and provably no outbound connection when it is off.
+  was away too long, and a log that is kept whole.
+- **Push**: through Apple, behind `push.enabled`: at most one per phone per thirty seconds, with
+  words (who added what to which list) at most every two minutes, never for a list of your own.
+  With push, vision and logos off, the process makes no outbound connection, and a test proves it.
 - **A second pair of eyes**, if you want one: behind `vision.enabled`, a vision model you point
   the server at, in your own network or not, or Claude with an API key, looks at each new picture of a spot and suggests
   which staples look low or out. The family accepts or keeps each suggestion on the home screen;
@@ -111,10 +113,9 @@ What doma does about it:
 
 ## Scope and status
 
-doma is one family's app, published in the shape of its siblings. Phase 0, the server and the
-lists in the iPhone app under `app/`, is in the family's hands; phase 1, homes, flags,
-photos and trips, is built and waits for its gate, one trip between two homes with nothing
-bought twice and nothing missing. Then a second family, from TestFlight; the App Store comes last. The roadmap and every design decision are in [`docs/design.md`](docs/design.md); the
+doma is one family's app, published in the shape of its siblings. The server, the iPhone app
+under `app/` and the web client are built through cards (phase 4) and in the family's hands
+from TestFlight; the App Store comes last. The roadmap and every design decision are in [`docs/design.md`](docs/design.md); the
 brand and UI rules in [`docs/design-system/`](docs/design-system/README.md).
 
 ## How it works
@@ -151,8 +152,8 @@ database in the working directory with the photos, the snapshots and the key fil
 
 The attack surface is named in [`SECURITY.md`](SECURITY.md): the device signature, the invite
 and guest tokens, the photo upload and the admin login, and what stands in the way of each. The
-server makes no outbound connection except to APNs, and none at all when `push.enabled` is
-false; CI greps for dials, and a test runs the whole process from setup to a synced event with
+server makes no outbound connection except to APNs, the vision model and logo.dev, each behind
+its own switch, and none at all with the three off; CI greps for dials, and a test runs the whole process from setup to a synced event with
 every dialer wired to fail.
 
 ## Development
