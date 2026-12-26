@@ -43,7 +43,24 @@ enum EntryText {
             e.qty = nil
             e.unit = ""
         }
+        if e.name.unicodeScalars.count > Limits.name {
+            // a pasted paragraph: the name takes what a name may hold and the rest is the note
+            let name = e.name.clamped(to: Limits.name)
+            let rest = e.name.dropFirst(name.count).trimmingCharacters(in: .whitespaces)
+            e.name = name.trimmingCharacters(in: .whitespaces)
+            e.note = [rest, e.note].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        e.note = e.note.clamped(to: Limits.note)
         return e
+    }
+
+    /// The line a row would be typed as, for Edit: the name, the quantity and the note in
+    /// brackets, "melk 2x (the small jar)", so that parse reads back what the row holds.
+    static func line(name: String, qty: Double?, unit: String?, note: String) -> String {
+        var s = name
+        if let qty { s += " " + EntryRow.quantity(qty, unit) }
+        if !note.isEmpty { s += " (" + note + ")" }
+        return s
     }
 
     private static func parseNumber(_ tok: String) -> (Double, String)? {
@@ -51,7 +68,9 @@ enum EntryText {
         let range = NSRange(t.startIndex..., in: t)
         guard let m = number.firstMatch(in: t, range: range),
               let numR = Range(m.range(at: 1), in: t), let sufR = Range(m.range(at: 2), in: t),
-              let n = Double(t[numR].replacingOccurrences(of: ",", with: "."))
+              let n = Double(t[numR].replacingOccurrences(of: ",", with: ".")),
+              // a run of digits too long to be a quantity stays part of the name
+              n.isFinite, n < Limits.quantity
         else { return nil }
         var suffix = String(t[sufR])
         if suffix == "×" { suffix = "x" }
@@ -88,5 +107,59 @@ enum EntryText {
         var t = tok.lowercased()
         if t == "×" { t = "x" }
         return units.contains(t) ? t : nil
+    }
+}
+
+/// How long the server lets a text be (docs/event-schema.json), counted as it counts: an event
+/// over these is refused, so what is written is cut to them first.
+enum Limits {
+    static let name = 200
+    static let note = 500
+    static let unit = 16
+    static let colour = 32
+    static let section = 40
+    static let cardValue = 200
+    static let domain = 200
+    /// A typed number at or over this is no quantity.
+    static let quantity: Double = 1_000_000
+
+    /// The longest a payload's text field may be, by its key; nil for a field with no limit.
+    static func length(of key: String) -> Int? {
+        switch key {
+        case "name": name
+        case "note": note
+        case "unit": unit
+        case "colour": colour
+        case "section": section
+        case "value": cardValue
+        case "domain": domain
+        default: nil
+        }
+    }
+
+    /// A payload with every text field cut to its limit.
+    static func clamped(_ payload: JSONValue) -> JSONValue {
+        guard case .object(var o) = payload else { return payload }
+        for (key, value) in o {
+            if case .string(let s) = value, let n = length(of: key), s.unicodeScalars.count > n {
+                o[key] = .string(s.clamped(to: n))
+            }
+        }
+        return .object(o)
+    }
+}
+
+extension String {
+    /// The start of the text that fits in n Unicode scalars, whole characters only.
+    func clamped(to n: Int) -> String {
+        guard unicodeScalars.count > n else { return self }
+        var out = ""
+        var used = 0
+        for ch in self {
+            used += ch.unicodeScalars.count
+            if used > n { break }
+            out.append(ch)
+        }
+        return out
     }
 }

@@ -139,7 +139,8 @@ final class DomaStore: Sendable {
     /// one transaction. Returns the event.
     @discardableResult
     func record(_ kind: String, _ payload: some Encodable, scope: Scope, clock: HLCClock, id: String = ULID.make()) throws -> Event {
-        let e = Event(id: id, personID: scope.personID, hlc: clock.next(), kind: kind, payload: payload.jsonValue)
+        // texts are cut to what the server takes, so no event of this device is refused for length
+        let e = Event(id: id, personID: scope.personID, hlc: clock.next(), kind: kind, payload: Limits.clamped(payload.jsonValue))
         let state = Self.signposter.beginInterval("record", "\(kind, privacy: .public)")
         defer { Self.signposter.endInterval("record", state) }
         try db.write { db in
@@ -155,6 +156,7 @@ final class DomaStore: Sendable {
     func record(scope: Scope, clock: HLCClock, _ build: (inout [Event]) -> Void) throws {
         var events: [Event] = []
         build(&events)
+        for i in events.indices { events[i].payload = Limits.clamped(events[i].payload) }
         let state = Self.signposter.beginInterval("record", "\(events.count) events")
         defer { Self.signposter.endInterval("record", state) }
         try db.write { db in
@@ -201,6 +203,11 @@ final class DomaStore: Sendable {
         }
     }
 
+    /// Whether a picture's photo.added still waits to go up.
+    static func outboxHoldsPhoto(_ db: Database, _ scope: Scope, photoID: String) throws -> Bool {
+        try outbox(db, scope, limit: -1).contains { $0.body["kind"]?.stringValue == Kind.photoAdded && $0.body["payload"]?["photo_id"]?.stringValue == photoID }
+    }
+
     func outboxCount(_ scope: Scope) throws -> Int {
         try db.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox WHERE server_id = ? AND household_id = ?", arguments: [scope.serverID, scope.householdID]) ?? 0
@@ -208,7 +215,7 @@ final class DomaStore: Sendable {
     }
 
     /// Removes sent events from the outbox: accepted ones, and rejected ones the server will
-    /// never take (they are logged by the caller).
+    /// never take (the caller notes them and starts the household again, see restart).
     func dequeue(_ scope: Scope, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try db.write { db in try Self.dequeue(db, scope, ids: ids) }
@@ -269,6 +276,41 @@ final class DomaStore: Sendable {
             guard let body = try? JSONValue(data: Data(raw.utf8)), let id = body["id"]?.stringValue, let kind = body["kind"]?.stringValue,
                   let hlc = body["hlc"]?.stringValue.flatMap({ HLC(parsing: $0) }) else { continue }
             try s.append(Event(id: id, personID: scope.personID, hlc: hlc, kind: kind, payload: body["payload"] ?? .object([:])), seq: nil)
+        }
+    }
+
+    /// Starts a household again from its doma, after the server refused events of this device:
+    /// what they did here has to go, and the tables cannot always be made again from the log
+    /// alone (a snapshot's rows have no events behind them). So the log and the tables go, the
+    /// cursor returns to the start, and what still waits in the outbox is folded on top; the
+    /// next exchange brings the household back as the server has it, as it does for a new phone.
+    static func restart(_ db: Database, _ scope: Scope) throws {
+        try importSnapshot(db, Tables(), seq: 0, scope: scope)
+    }
+
+    /// The family's doma came back from a backup older than this device's cursor: its log ends
+    /// at head, below what this device has seen. What this device wrote itself after head goes
+    /// back into the outbox, in its order (the server takes an event once, by its id), and the
+    /// cursor returns to the start, so everything the restored doma holds is asked for again;
+    /// what is here already is skipped by its id. Events of other devices above head cannot be
+    /// sent from here and stay as they are. Returns whether the cursor was above head.
+    static func rewind(_ db: Database, _ scope: Scope, head: Int64, device: String) throws -> Bool {
+        guard try cursor(db, scope) > head else { return false }
+        let mine = try Row.fetchAll(db, sql: "SELECT * FROM events WHERE server_id = ? AND household_id = ? AND seq > ? AND person_id = ? ORDER BY seq, hlc",
+                                    arguments: [scope.serverID, scope.householdID, head, scope.personID]).map(Event.init(row:))
+        for e in mine where e.hlc.device == device {
+            try enqueue(db, scope: scope, e)
+            try db.execute(sql: "UPDATE events SET seq = NULL WHERE server_id = ? AND household_id = ? AND id = ?", arguments: [scope.serverID, scope.householdID, e.id])
+        }
+        try setCursor(db, scope, 0)
+        return true
+    }
+
+    /// The newest stamp in a server's log on this device, its own events among them: where
+    /// the clock for that server starts, so a stamp made after a relaunch is after all of them.
+    func newestStamp(serverID: String) throws -> HLC? {
+        try db.read { db in
+            try String.fetchOne(db, sql: "SELECT MAX(hlc) FROM events WHERE server_id = ?", arguments: [serverID]).flatMap { HLC(parsing: $0) }
         }
     }
 

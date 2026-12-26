@@ -6,6 +6,38 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **A phone no longer empties itself over a wrong clock.** The iPhone app took any refusal to
+  sign in as "this phone was removed" and dropped that family's lists and its unsent changes.
+  Now it does so only when doma says the phone was removed. A date and time more than five
+  minutes off shows "This phone's date and time look wrong. Check them in Settings." and
+  everything stays; so does everything when something in front of doma answers in its place.
+- **The phone asks before it signs a browser in.** A browser's code, scanned, pasted or opened
+  from a link, now shows "Sign in a browser on … as …?" with one button; nothing happens
+  before the button, and nothing while doma is locked.
+- **"Open in doma" on the invite page works on a new phone.** The app reads the invite's
+  address from the link, asks your name on a first join, and says so when the invite cannot
+  be used, instead of staying on Scan without a word.
+- **Edit on a row with a note no longer renames the item.** The line Edit opens with now has
+  the note in brackets, as it would be typed, and Done on an untouched line changes nothing.
+- **A very long number no longer stops the app.** A run of digits too long to be a quantity is
+  part of the item's name, and a huge quantity from elsewhere is shown instead of crashing
+  the list for the whole household.
+- **Dragging a row right after striking one moves the row under your finger.**
+- **A new phone gets the family's cards.** A phone that joined an established household, or
+  caught up after a long time away, came up with an empty Cards tab.
+- **Tidying reaches items from before a phone joined.** On a phone that started from the
+  household as it stood, merging two older items did nothing, and renaming or retiring an item
+  brought back the ones merged into it. They now end up as on every other phone.
+- **A change doma does not take no longer lives on one phone.** When doma refuses a change, the
+  phone drops it and takes the household again as doma has it. Names are held to 200
+  characters and notes to 500 before they are sent; the rest of a pasted paragraph becomes
+  the note.
+- **Smaller repairs on the phone.** Changes made after restarting the app are never ordered
+  before ones made earlier; the list and the cards no longer switch each other's refreshing
+  off, and refreshing slows down while doma cannot be reached; a picture doma will never take
+  is no longer sent again and again; joining a household while the app refreshes its
+  households keeps it; the phone says so when it cannot open what it keeps, and never makes
+  a new key over one it could not read.
 - **Every page of the web client hears the household change.** A home, a trip, History and
   Family read themselves again when someone changes something elsewhere, as a list already
   did; a page whose field you are typing in waits.
@@ -85,6 +117,53 @@ updates this file first. Dates are the tag dates.
   stamped more than a day ahead is refused.
 - **The household's list stays the household's.** A member could make a shared list or card
   their own by sending its creation again; the owner is now fixed by the first one.
+- **Changing the home in Edit keeps a struck row struck, and "No home" works.** A home changed
+  in a row's Edit was sent as a new add, which put a struck row back on the list, and choosing
+  "No home" did nothing. An edit now carries the home: an id sets it, none takes it away, and an
+  edit from an older app leaves it as it was.
+- **A retired item stays retired on a phone that joined later.** On a phone that started from
+  the household as it stood, an item that had been retired and had another item merged into it
+  came back the next time any item was named or tidied.
+- **After doma is restored from a backup, phones send again what they wrote since.** A phone
+  that had seen more than the restored doma holds notices it, sends its own later changes again,
+  and takes everything the restored doma has from the start, so nothing written on the phone is
+  lost.
+- **Buttons and swipes can be read in the dark.** The main buttons (Join, Sign in the browser,
+  Share the invite, Unlock) wrote white on the dark theme's light accent; they now carry the
+  dark label made for it. The actions behind a swipe sit on deeper colours in the dark, so their
+  white words stand out.
+- **"Still there?" is answered with words.** A staple nobody has answered for shows have, low
+  and out as glyph and word, each a full thumb high, under the name when the row is narrow. A
+  flag's menu, the month arrows in History, Accept and Keep, Add to list and the keyboard-down
+  button are a thumb high as well.
+- **What cannot be taken back asks once more.** Share with the family on a list or a card, Merge
+  into and Retire from a match's long-press, and Arrived on a trip now arm in place and act on
+  the second tap, as Remove and Clear do.
+- **A refused camera is said.** Where doma may not use the camera, Scan, Add a card and Take
+  photos show one line and a button to the phone's Settings in place of a black box. Take photos
+  moves to the next spot only when a picture was taken, and says so when none was.
+- **The trip screen.** Arrived sits on its own ground, so rows no longer show through it. What
+  you ticked as packed is kept when you leave the screen or doma, until the trip arrives or is
+  cancelled. A trip with nothing to bring can be marked arrived. Cancel is also in a More menu
+  on the trip, and Edit, Share and Remove in one on a card.
+- **The lock covers doma as soon as it is not in front.** The app switcher shows the mark, not
+  your lists, and nothing flashes on the way back. The switch and the button name what the phone
+  has: Face ID, Touch ID or the passcode. On a phone with no passcode the lock cannot be
+  switched on, and says why.
+- **doma asks about notifications once, when you join.** It no longer asks at some later return
+  to the app; the Notifications row in Settings asks too, and shows the answer as soon as it is
+  given.
+- **Settings says what went wrong where it went wrong,** and "Ask again after" is a choice of
+  two weeks to a year in place of a stepper, written only when you pick.
+- **No more blank screens.** After joining, the Lists tab says the family's lists are being
+  fetched; Family says it is asking; All items says when a search finds nothing.
+- **Leaving doma from a card gives the phone its brightness back.**
+- **VoiceOver and larger text.** A strike and a put-back are announced; entries and staples can
+  be moved up and down without a drag; chips and the mic's language code grow with the text
+  size. The plus in the add bar is a button: it adds what is typed, or calls the keyboard up.
+- **Slovak and Dutch read better.** Slovak addresses you as ty throughout, leaves doma
+  undeclined and counts one, two to four and five differently; a few phrases the app showed in
+  English are translated.
 
 ## 0.9.0 (2026-11-16)
 

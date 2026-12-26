@@ -16,10 +16,11 @@ struct CardRoute: Hashable { var id: String }
 struct CardsView: View {
     @Environment(Session.self) private var session
     @State private var cards: Live<[CardRow]>?
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
     @State private var adding = false
     @State private var editing: CardRow?
+    /// This screen's claim on the syncer's polling.
+    @State private var pollToken = UUID()
 
     var body: some View {
         let all = CardsShown.ordered(cards?.value ?? [], session: session)
@@ -61,10 +62,10 @@ struct CardsView: View {
         .onAppear {
             observe()
             // a card's logo lands a moment after the card: sync as a list does while this is in front
-            session.syncer.setPolling(seconds: 5)
+            session.syncer.beginPolling(pollToken)
             session.syncer.kick()
         }
-        .onDisappear { session.syncer.setPolling(seconds: nil) }
+        .onDisappear { session.syncer.endPolling(pollToken) }
         .onChange(of: session.scope) { observe() }
     }
 
@@ -72,6 +73,9 @@ struct CardsView: View {
         guard let scope = session.scope else { return }
         cards = Live(session.store, initial: []) { db in try Queries.cards(db, scope) }
     }
+
+    /// What is armed for a card's Share with the family, beside its id for Remove.
+    static let sharing = "share:"
 
     private func row(_ c: CardRow) -> some View {
         NavigationLink(value: CardRoute(id: c.id)) {
@@ -87,20 +91,14 @@ struct CardsView: View {
                     }
                 }
                 Spacer(minLength: Tokens.space2)
-                if arming == c.id {
-                    Button {
-                        arming = nil
-                        disarm?.cancel()
+                if arming.armed == Self.sharing + c.id {
+                    // sharing cannot be taken back: the family sees the card from then on
+                    ArmedPill(title: "Really share?", arming: arming) { _ = try? CardActions.share(c, in: session) }
+                        .accessibilityIdentifier("share-card-" + c.name)
+                } else if arming.armed == c.id {
+                    ArmedPill(title: "Really remove?", arming: arming) {
                         try? CardActions.archive(c, in: session)
-                    } label: {
-                        Text("Really remove?")
-                            .font(.footnote)
-                            .foregroundStyle(Tokens.onOut)
-                            .padding(.horizontal, Tokens.space2)
-                            .padding(.vertical, Tokens.space1)
-                            .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
                     }
-                    .buttonStyle(.borderless)
                     .accessibilityIdentifier("remove-card-" + c.name)
                 }
             }
@@ -112,25 +110,17 @@ struct CardsView: View {
         .listRowSeparatorTint(Tokens.line)
         .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Remove", role: .destructive) { arm(c.id) }
-                .tint(Tokens.out)
+            Button("Remove", role: .destructive) { arming.arm(c.id) }
+                .tint(SwipeTint.remove)
             if c.isPersonal {
-                Button("Share with the family") { _ = try? CardActions.share(c, in: session) }
-                    .tint(Tokens.inkMuted)
+                Button("Share with the family") { arming.arm(Self.sharing + c.id) }
+                    .tint(SwipeTint.quiet)
             }
             Button("Edit") { editing = c }
-                .tint(Tokens.accent)
+                .tint(SwipeTint.edit)
         }
     }
 
-    private func arm(_ id: String) {
-        arming = id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == id { arming = nil }
-        }
-    }
 }
 
 /// Which cards were shown last, per household on this device, so the one the family uses most
@@ -200,81 +190,128 @@ struct CardTile: View {
 struct CardView: View {
     var cardID: String
     @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var card: Live<CardRow?>?
     @State private var brightnessBefore: CGFloat?
+    @State private var arming = Arming()
+    @State private var editing = false
 
     var body: some View {
         let c = card?.value ?? nil
         ZStack {
             Tokens.ground.ignoresSafeArea()
             if let c {
-                VStack(spacing: 0) {
-                    // the band: the shop's logo or initials and its name, in the card's colour
-                    HStack(spacing: Tokens.space3) {
-                        CardTile(card: c, size: Tokens.rowH)
-                        Text(c.name)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(Tokens.onAccent)
-                        Spacer()
-                    }
-                    .padding(Tokens.space4)
-                    .background(Tokens.listColor(c.colour))
-                    // the code on white, whatever the appearance, with room around it
-                    VStack(spacing: Tokens.space3) {
-                        if let cg = Barcode.image(c.value, format: c.format) {
-                            Image(decorative: cg, scale: 1)
-                                .interpolation(.none)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(maxWidth: Barcode.isLinear(c.format) ? 360 : 240)
-                                .accessibilityIdentifier("barcode")
-                        } else {
-                            Text("This code cannot be drawn; show the number.")
-                                .font(.footnote)
-                                .foregroundStyle(.black.opacity(0.6))
+                VStack(spacing: Tokens.space3) {
+                    // Share and Remove from the More menu ask once more here, over the card
+                    if arming.armed == CardsView.sharing + c.id {
+                        ArmedPill(title: "Really share?", arming: arming) {
+                            _ = try? CardActions.share(c, in: session)
+                            dismiss()
                         }
-                        Text(c.value)
-                            .font(Tokens.mono(.title3))
-                            .foregroundStyle(.black)
-                            .textSelection(.enabled)
-                            .accessibilityIdentifier("card-number")
-                        Text(Barcode.name(of: c.format))
-                            .font(.footnote)
-                            .foregroundStyle(.black.opacity(0.5))
+                    } else if arming.armed == c.id {
+                        ArmedPill(title: "Really remove?", arming: arming) {
+                            try? CardActions.archive(c, in: session)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("really-remove-card")
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, Tokens.space5)
-                    .padding(.vertical, Tokens.space6)
-                    .background(Color.white)
+                    VStack(spacing: 0) {
+                        // the band: the shop's logo or initials and its name, in the card's colour
+                        HStack(spacing: Tokens.space3) {
+                            CardTile(card: c, size: Tokens.rowH)
+                            Text(c.name)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Tokens.onAccent)
+                            Spacer()
+                        }
+                        .padding(Tokens.space4)
+                        .background(Tokens.listColor(c.colour))
+                        // the code on white, whatever the appearance, with room around it
+                        VStack(spacing: Tokens.space3) {
+                            if let cg = Barcode.image(c.value, format: c.format) {
+                                Image(decorative: cg, scale: 1)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(maxWidth: Barcode.isLinear(c.format) ? 360 : 240)
+                                    .accessibilityIdentifier("barcode")
+                            } else {
+                                Text("This code cannot be drawn; show the number.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.black.opacity(0.6))
+                            }
+                            Text(c.value)
+                                .font(Tokens.mono(.title3))
+                                .foregroundStyle(.black)
+                                .textSelection(.enabled)
+                                .accessibilityIdentifier("card-number")
+                            Text(Barcode.name(of: c.format))
+                                .font(.footnote)
+                                .foregroundStyle(.black.opacity(0.5))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Tokens.space5)
+                        .padding(.vertical, Tokens.space6)
+                        .background(Color.white)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
+                    .frame(maxWidth: 480)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
-                .frame(maxWidth: 480)
                 .padding(.horizontal, Tokens.space4)
                 .padding(.top, Tokens.space4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .animation(.easeOut(duration: Tokens.motionQuick), value: arming.armed)
             }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .automatic) { OfflineBadge() }
+            if let c {
+                ToolbarItem(placement: .primaryAction) {
+                    // what a swipe on the card's row offers, where it can be seen
+                    Menu {
+                        Button("Edit") { editing = true }
+                        if c.isPersonal {
+                            Button("Share with the family") { arming.arm(CardsView.sharing + c.id) }
+                        }
+                        Button("Remove", role: .destructive) { arming.arm(c.id) }
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("card-more")
+                }
+            }
         }
+        .navigationDestination(isPresented: $editing) { AddCardView(editing: cardID) }
         .onAppear {
             observe()
             CardsShown.touch(cardID, session: session)
-            UIApplication.shared.isIdleTimerDisabled = true
-            if let screen = Self.screen, !UITestHooks.testing {
-                brightnessBefore = screen.brightness
-                screen.brightness = 1
-            }
+            if scenePhase == .active { brighten() }
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            if let before = brightnessBefore, let screen = Self.screen {
-                screen.brightness = before
-            }
+        .onDisappear(perform: dim)
+        // bright and awake only while doma is in front with the card: leaving doma from here
+        // gives the phone its own brightness back
+        .onChange(of: scenePhase) { _, now in
+            if now == .active { brighten() } else { dim() }
         }
         .onChange(of: session.scope) { observe() }
+    }
+
+    private func brighten() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        guard brightnessBefore == nil, let screen = Self.screen, !UITestHooks.testing else { return }
+        brightnessBefore = screen.brightness
+        screen.brightness = 1
+    }
+
+    private func dim() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        if let before = brightnessBefore, let screen = Self.screen {
+            screen.brightness = before
+        }
+        brightnessBefore = nil
     }
 
     private func observe() {
@@ -324,18 +361,17 @@ struct AddCardView: View {
         List {
             if editing == nil, QRScanner.isAvailable, !scanned {
                 Section {
-                    QRScanner(found: { _ in }, types: Barcode.cameraTypes, foundType: { code, type in take(code, type) })
-                        .frame(height: 200)
-                        .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
-                        .overlay(RoundedRectangle(cornerRadius: Tokens.radiusMD).strokeBorder(Tokens.line))
-                        .listRowBackground(Tokens.ground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
-                        .accessibilityLabel(Text("Camera"))
-                    HelpLine(text: "Point the camera at the card's barcode.")
-                        .listRowBackground(Tokens.ground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
+                    CameraGate(help: "Point the camera at the card's barcode.") {
+                        QRScanner(found: { _ in }, types: Barcode.cameraTypes, foundType: { code, type in take(code, type) })
+                            .frame(height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
+                            .overlay(RoundedRectangle(cornerRadius: Tokens.radiusMD).strokeBorder(Tokens.line))
+                            .accessibilityLabel(Text("Camera"))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Tokens.ground)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
                 }
             }
             Section {

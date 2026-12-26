@@ -1,5 +1,5 @@
-// The small pieces every screen shares: the offline badge, the armed button for anything
-// destructive, relative times, the hairline, the glyph with its word.
+// The small pieces every screen shares: the offline badge, the armed button and the armed pill
+// for anything that cannot be taken back, the primary button, relative times, the hairline.
 import SwiftUI
 
 /// One small badge in the toolbar when the family's doma is out of reach; never an alert. It
@@ -26,7 +26,6 @@ struct OfflineBadge: View {
                         RelativeText(millis: millis(at))
                     }
                 }
-                .help(Text("Changes are kept here until the family's doma is reachable"))
                 .accessibilityLabel(Text("offline"))
                 .accessibilityIdentifier("offline")
                 .transition(.opacity)
@@ -115,6 +114,111 @@ struct ArmedButton: View {
     }
 }
 
+/// What is armed on a screen: one thing at a time, by its id, and unarmed by itself after
+/// four seconds. Arming warns in the hand and the second tap has weight, as ArmedButton does
+/// for a button that stays where it is; this is for a pill that shows up in a row.
+@MainActor @Observable
+final class Arming {
+    private(set) var armed: String?
+    @ObservationIgnored private var disarm: Task<Void, Never>?
+
+    func arm(_ id: String) {
+        armed = id
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        disarm?.cancel()
+        disarm = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled, armed == id { armed = nil }
+        }
+    }
+
+    /// The second tap: unarmed, with the weight of something done.
+    func fire() {
+        cancel()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    func cancel() {
+        armed = nil
+        disarm?.cancel()
+    }
+}
+
+/// "Really …?" where the thing is, on `out`: the second tap of an armed action.
+struct ArmedPill: View {
+    var title: LocalizedStringKey
+    var font: Font = .footnote
+    let arming: Arming
+    var action: () -> Void
+
+    var body: some View {
+        Button {
+            arming.fire()
+            action()
+        } label: {
+            Text(title)
+                .font(font)
+                .foregroundStyle(Tokens.onOut)
+                .padding(.horizontal, Tokens.space2)
+                .padding(.vertical, Tokens.space1)
+                .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
+        }
+        .buttonStyle(.borderless)
+        .transition(.opacity)
+        .accessibilityHint(Text("Tap again to confirm"))
+    }
+}
+
+/// The one prominent button on a screen: the accent with the label that is made for it, in
+/// both appearances. The system's prominent style writes white on the accent, which the dark
+/// theme's accent is too light for.
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+
+    func makeBody(configuration: Configuration) -> some View {
+        let large = size == .large || size == .extraLarge
+        configuration.label
+            .font(.body)
+            .foregroundStyle(Tokens.onAccent)
+            .tint(Tokens.onAccent)
+            .padding(.horizontal, large ? Tokens.space5 - Tokens.space1 : Tokens.space3)
+            .padding(.vertical, large ? Tokens.space3 + 2 : Tokens.space2 - 1)
+            .background(Tokens.accent, in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
+/// The colours behind a swipe's words. The system writes them in white, which the dark theme's
+/// accent, muted ink and out are too light for: in the dark each action wears the deep token of
+/// its family, in the light the token itself. Tokens only, in a pairing of their own.
+enum SwipeTint {
+    /// The token behind each action, in the dark and in the light; TokensTests holds every one
+    /// to 4.5:1 under white.
+    nonisolated static let tokens: [(dark: String, light: String)] = [("accent-soft", "accent"), ("ink-faint", "ink-muted"), ("out-soft", "out")]
+
+    static let edit = pair(tokens[0])
+    static let quiet = pair(tokens[1])
+    static let remove = pair(tokens[2])
+
+    private static func pair(_ t: (dark: String, light: String)) -> Color {
+        Color(uiColor: UIColor { traits in
+            Tokens.uiColor(traits.userInterfaceStyle == .dark ? t.dark : t.light).resolvedColor(with: traits)
+        })
+    }
+}
+
+/// The system's page for this app, where the camera and notifications are allowed.
+@MainActor
+enum SystemSettings {
+    static func open() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
 /// A section's word over its rows: subheadline, muted, never shouting.
 struct SectionHeader: View {
     var text: LocalizedStringKey
@@ -147,7 +251,6 @@ struct RelativeText: View {
         Text(Self.string(for: date, locale: locale))
             .font(Tokens.mono(.footnote))
             .foregroundStyle(Tokens.inkMuted)
-            .help(Text(date, format: .dateTime))
             .accessibilityLabel(Text(date, format: .dateTime.day().month().hour().minute()))
     }
 
@@ -165,22 +268,6 @@ struct RelativeText: View {
             formatters[locale] = f
         }
         return f.localizedString(for: date, relativeTo: now())
-    }
-}
-
-/// A glyph and its word, as every state is shown; never colour alone.
-struct GlyphLabel: View {
-    var glyph: String
-    var word: LocalizedStringKey
-    var color: Color = Tokens.inkMuted
-
-    var body: some View {
-        HStack(spacing: Tokens.space1) {
-            Text(verbatim: glyph)
-            Text(word)
-        }
-        .foregroundStyle(color)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -283,6 +370,37 @@ struct ColourDots: View {
     }
 }
 
+/// The accent disc at the head of an add bar: with something typed it adds it, as return does;
+/// with nothing typed it calls the keyboard up.
+struct AddDisc: View {
+    var empty: Bool
+    var add: () -> Void
+    var focus: () -> Void
+
+    var body: some View {
+        Button {
+            if empty { focus() } else { add() }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(Tokens.accent)
+                    .frame(width: Tokens.space5, height: Tokens.space5)
+                Image(systemName: "plus")
+                    .font(.footnote.bold())
+                    .foregroundStyle(Tokens.onAccent)
+            }
+            // a thumb's width to hit, in the room the disc already has
+            .frame(minHeight: Tokens.rowH)
+            .padding(.horizontal, Tokens.space2 + 2)
+            .contentShape(Rectangle())
+            .padding(.horizontal, -(Tokens.space2 + 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Add"))
+        .accessibilityIdentifier("add-button")
+    }
+}
+
 /// The way to put the keyboard down from an add bar, there while the bar's field has it up.
 struct KeyboardDownButton: View {
     var action: () -> Void
@@ -292,7 +410,7 @@ struct KeyboardDownButton: View {
             Image(systemName: "keyboard.chevron.compact.down")
                 .font(.body)
                 .foregroundStyle(Tokens.inkMuted)
-                .frame(minWidth: Tokens.space6, minHeight: Tokens.space7)
+                .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

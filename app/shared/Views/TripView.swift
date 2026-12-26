@@ -1,9 +1,10 @@
 // Trip: the household's trips, upcoming by date and then the past ones, and one trip opened:
 // from and to in one row with the swap between them, the date and the list it shops on, then
 // Bring, Buy and Check on arrival; each bring row has a checkbox for packing, each buy row Add
-// to list (a long-press offers the other lists), and Arrived at the bottom commits one
-// trip.arrived with what was packed. The plan is shared through the log; the packing is this
-// device's until Arrived.
+// to list (a long-press offers the other lists), and Arrived at the bottom, armed in place,
+// commits one trip.arrived with what was packed, which may be nothing. The plan is shared
+// through the log; the packing is this device's until Arrived, kept across leaving the screen
+// and the app. Cancel is in the More menu, armed as well.
 import SwiftUI
 
 /// The trips screen: what the list rows need, read in one go so the counts agree with the rows.
@@ -27,8 +28,7 @@ struct TripsView: View {
     @State private var newTo: String?
     @State private var newDate = RelativeText.now()
     @State private var newList: String?
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
 
     private var staleness: Staleness { Staleness(days: session.current?.stalenessDays, now: RelativeText.now()) }
 
@@ -157,20 +157,11 @@ struct TripsView: View {
                     Text(verbatim: trip.fromName + " → " + trip.toName)
                         .foregroundStyle(Tokens.ink)
                     Spacer()
-                    if arming == trip.id {
-                        Button {
-                            arming = nil
-                            disarm?.cancel()
+                    if arming.armed == trip.id {
+                        ArmedPill(title: "Really cancel?", arming: arming) {
                             try? TripActions.cancel(trip.id, in: session)
-                        } label: {
-                            Text("Really cancel?")
-                                .font(.footnote)
-                                .foregroundStyle(Tokens.onOut)
-                                .padding(.horizontal, Tokens.space2)
-                                .padding(.vertical, Tokens.space1)
-                                .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
+                            TripPacking.clear(trip.id)
                         }
-                        .buttonStyle(.borderless)
                     } else {
                         Text(Date(timeIntervalSince1970: Double(trip.date) / 1000), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
                             .font(Tokens.mono(.footnote))
@@ -187,10 +178,11 @@ struct TripsView: View {
         .listRowSeparatorTint(Tokens.line)
         .accessibilityIdentifier("trip-" + trip.fromName + "-" + trip.toName)
         .contextMenu {
-            Button("Cancel trip") { arm(trip.id) }
+            Button("Cancel trip") { arming.arm(trip.id) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Cancel trip") { arm(trip.id) }
+            Button("Cancel trip") { arming.arm(trip.id) }
+                .tint(SwipeTint.quiet)
         }
     }
 
@@ -200,14 +192,6 @@ struct TripsView: View {
         return [counts.bring > 0 ? String(localized: "\(counts.bring) to bring") : nil, counts.buy > 0 ? String(localized: "\(counts.buy) to buy") : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private func arm(_ id: String) {
-        arming = id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == id { arming = nil }
-        }
-    }
 }
 
 /// From and to in one row with the swap between them, the date and the list; the plan's fields,
@@ -321,6 +305,8 @@ struct TripView: View {
     @State private var packed: Set<String> = []
     @State private var arrived = 0
     @State private var loaded = false
+    /// Arrived and Cancel cannot be taken back: each asks once more where it is.
+    @State private var arming = Arming()
 
     private var staleness: Staleness { Staleness(days: session.current?.stalenessDays, now: RelativeText.now()) }
 
@@ -331,6 +317,21 @@ struct TripView: View {
         let all = homes?.value ?? []
         List {
             if let trip, trip.isOpen {
+                if arming.armed == Self.cancelling {
+                    Section {
+                        HStack {
+                            Spacer()
+                            ArmedPill(title: "Really cancel?", font: .body, arming: arming) {
+                                try? TripActions.cancel(trip.id, in: session)
+                                TripPacking.clear(trip.id)
+                                dismiss()
+                            }
+                            .accessibilityIdentifier("really-cancel-trip")
+                            Spacer()
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
                 Section {
                     TripPlanFields(from: $from, to: $to, date: $date, list: $list, homes: all, lists: lists?.value ?? [])
                 }
@@ -372,10 +373,28 @@ struct TripView: View {
             ToolbarItem(placement: .automatic) {
                 OfflineBadge()
             }
+            if let trip, trip.isOpen {
+                ToolbarItem(placement: .primaryAction) {
+                    // what a swipe on the trip's row offers, where it can be seen
+                    Menu {
+                        Button("Cancel trip", role: .destructive) { arming.arm(Self.cancelling) }
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("trip-more")
+                }
+            }
         }
-        .safeAreaInset(edge: .bottom) {
-            if let trip, trip.isOpen, carries { arrivedButton(trip) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let trip, trip.isOpen, carries {
+                // on the ground, under a hairline: the rows scroll behind it, not through it
+                arrivedButton(trip)
+                    .frame(maxWidth: .infinity)
+                    .background(Tokens.ground)
+                    .overlay(alignment: .top) { Rectangle().fill(Tokens.line).frame(height: 1) }
+            }
         }
+        .animation(.easeOut(duration: Tokens.motionQuick), value: arming.armed)
         .onAppear(perform: observe)
         .onChange(of: session.scope) { observe() }
         .onChange(of: state?.value.trip) { _, now in take(now) }
@@ -391,6 +410,7 @@ struct TripView: View {
         let id = tripID
         homes = Live(session.store, initial: []) { db in try Queries.homes(db, scope) }
         lists = Live(session.store, initial: []) { db in try Queries.lists(db, scope).filter { !$0.isPersonal && !$0.isTasks } }
+        packed = TripPacking.load(id)
         state = Live(session.store, initial: (nil, TripPlan(), true)) { db in
             let trips = try Queries.trips(db, scope)
             guard let trip = trips.first(where: { $0.id == id }) else { return (nil, TripPlan(), true) }
@@ -417,7 +437,7 @@ struct TripView: View {
         guard loaded, let trip = state?.value.trip, let from, let to, from != to else { return }
         let changed = from != trip.fromHomeID || to != trip.toHomeID || list != trip.listID || millis(Calendar.current.startOfDay(for: date)) != trip.date
         guard changed else { return }
-        packed = []
+        pack([])
         _ = try? TripActions.plan(id: trip.id, from: from, to: to, date: date, list: list, in: session)
     }
 
@@ -448,12 +468,17 @@ struct TripView: View {
                     SectionHeader("Buy")
                     Spacer()
                     if p.buy.contains(where: { !$0.onList }) {
-                        Button("Add all") { addAll(p, trip) }
-                            .font(.subheadline)
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Tokens.accent)
-                            .padding(.top, Tokens.space4)
-                            .padding(.bottom, Tokens.space1)
+                        Button {
+                            addAll(p, trip)
+                        } label: {
+                            Text("Add all")
+                                .font(.subheadline)
+                                .foregroundStyle(Tokens.accent)
+                                .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH, alignment: .bottomTrailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, Tokens.space1)
                     }
                 }
             } footer: {
@@ -500,7 +525,9 @@ struct TripView: View {
     private func bringRow(_ item: TripItem) -> some View {
         let on = packed.contains(item.itemID)
         return Button {
-            if on { packed.remove(item.itemID) } else { packed.insert(item.itemID) }
+            var now = packed
+            if on { now.remove(item.itemID) } else { now.insert(item.itemID) }
+            pack(now)
         } label: {
             HStack(spacing: Tokens.space3) {
                 (on ? Symbol.done : Symbol.open).image
@@ -543,6 +570,8 @@ struct TripView: View {
                     Text("Add to list")
                         .font(.subheadline)
                         .foregroundStyle(Tokens.accent)
+                        .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH, alignment: .trailing)
+                        .contentShape(Rectangle())
                 } primaryAction: {
                     try? TripActions.addToList(item.itemID, forHome: trip.toHomeID, list: trip.listID, in: session)
                 }
@@ -556,29 +585,67 @@ struct TripView: View {
         .listRowSeparatorTint(Tokens.line)
     }
 
-    /// The one primary button, enabled only while something is packed; drawn by hand, since
-    /// the system's prominent style does not look the same from one render to the next.
+    /// The one primary button, drawn by hand, since the system's prominent style does not look
+    /// the same from one render to the next. Arriving moves flags and cannot be taken back: the
+    /// first tap arms it, the second arrives, with what was packed or with nothing.
     private func arrivedButton(_ trip: TripRow) -> some View {
-        let label: Text = packed.isEmpty ? Text("Arrived") : Text("Arrived with \(packed.count)")
+        let armed = arming.armed == Self.arriving
+        let label: Text = armed ? Text("Really arrived?") : packed.isEmpty ? Text("Arrived") : Text("Arrived with \(packed.count)")
         return Button {
+            guard armed else {
+                arming.arm(Self.arriving)
+                return
+            }
+            arming.fire()
             if (try? TripActions.arrive(trip, packed: Array(packed).sorted(), in: session)) != nil {
-                packed = []
+                pack([])
                 arrived += 1
                 dismiss()
             }
         } label: {
             label
                 .font(.headline)
-                .foregroundStyle(packed.isEmpty ? Tokens.inkMuted : Tokens.onAccent)
+                .foregroundStyle(armed ? Tokens.onOut : Tokens.onAccent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Tokens.space3)
-                .background(packed.isEmpty ? Tokens.surfaceSunk : Tokens.accent, in: RoundedRectangle(cornerRadius: Tokens.radiusMD))
+                .background(armed ? Tokens.out : Tokens.accent, in: RoundedRectangle(cornerRadius: Tokens.radiusMD))
         }
         .buttonStyle(.plain)
-        .disabled(packed.isEmpty)
         .padding(.horizontal, Tokens.space4)
         .padding(.vertical, Tokens.space2)
         .accessibilityIdentifier("arrived")
+        .accessibilityHint(armed ? Text("Tap again to confirm") : Text(""))
         .sensoryFeedback(.success, trigger: arrived)
+    }
+
+    private static let arriving = "arrived"
+    private static let cancelling = "cancel"
+
+    /// What is packed, kept for this trip on this device.
+    private func pack(_ items: Set<String>) {
+        packed = items
+        TripPacking.save(items, for: tripID)
+    }
+}
+
+/// The packing ticks of a trip, on this device only: kept so that leaving the screen, or doma,
+/// with half a bag packed loses nothing, and dropped when the trip arrives or is cancelled.
+enum TripPacking {
+    private static func key(_ tripID: String) -> String { "trip.packed." + tripID }
+
+    static func load(_ tripID: String) -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key(tripID)) ?? [])
+    }
+
+    static func save(_ items: Set<String>, for tripID: String) {
+        if items.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key(tripID))
+        } else {
+            UserDefaults.standard.set(items.sorted(), forKey: key(tripID))
+        }
+    }
+
+    static func clear(_ tripID: String) {
+        UserDefaults.standard.removeObject(forKey: key(tripID))
     }
 }

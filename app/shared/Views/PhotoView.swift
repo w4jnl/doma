@@ -177,12 +177,19 @@ struct SweepView: View {
     @State private var shutter = Shutter()
     @State private var index = 0
     @State private var busy = false
+    /// Set when the shutter gave no picture: the sweep says so and stays on the spot.
+    @State private var missed = false
 
     private var spot: SpotRow? { index < home.spots.count ? home.spots[index] : nil }
 
     var body: some View {
         ZStack {
-            if Shutter.hasCamera {
+            if Shutter.hasCamera, QRScanner.isRefused {
+                // refused: nothing to point, one line and the way to Settings
+                Tokens.surfaceSunk
+                    .ignoresSafeArea()
+                    .overlay { CameraGate { EmptyView() }.padding(.horizontal, Tokens.space5) }
+            } else if Shutter.hasCamera {
                 CameraView(shutter: shutter)
                     .ignoresSafeArea()
             } else {
@@ -205,6 +212,10 @@ struct SweepView: View {
                         if home.spots.count > 1 {
                             Text("\(index + 1) of \(home.spots.count)")
                                 .font(Tokens.mono(.footnote))
+                        }
+                        if missed {
+                            ProblemLine(text: String(localized: "No picture was taken. Try again."))
+                                .accessibilityIdentifier("no-picture")
                         }
                     }
                     .foregroundStyle(Tokens.ink)
@@ -229,7 +240,7 @@ struct SweepView: View {
                             .opacity(busy ? 0.5 : 1)
                     }
                     .buttonStyle(.plain)
-                    .disabled(busy || spot == nil)
+                    .disabled(busy || spot == nil || (Shutter.hasCamera && QRScanner.isRefused))
                     .accessibilityLabel(Text("Take the picture"))
                     .accessibilityIdentifier("shutter")
                     Spacer()
@@ -249,15 +260,21 @@ struct SweepView: View {
         guard let spot, !busy else { return }
         busy = true
         shutter.capture(label: spot.name) { data in
-            if let data, let id = try? HomeActions.addPhoto(data, spot: spot.id, in: session), let jpeg = Pictures.jpeg(from: data) {
+            busy = false
+            // the sweep moves on only with a picture in hand; without one it says so and stays
+            guard let data, let id = try? HomeActions.addPhoto(data, spot: spot.id, in: session) else {
+                missed = true
+                return
+            }
+            if let jpeg = Pictures.jpeg(from: data) {
                 session.photos.put(jpeg.data, photoID: id)
             }
-            busy = false
             advance()
         }
     }
 
     private func advance() {
+        missed = false
         if index + 1 < home.spots.count {
             index += 1
         } else {

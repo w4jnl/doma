@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"encoding/json"
 	"sort"
 
 	"github.com/w4jnl/doma/internal/domain"
@@ -186,6 +187,11 @@ func replayEntries(s Store, listID, itemID string) error {
 				return err
 			}
 			cur.Note, cur.Qty, cur.Unit = p.Note, p.Qty, p.Unit
+			// the home is the edit's when it names one, none when it says null,
+			// and left alone when the key is absent, as older apps send it
+			if home, named := editedHome(ev); named {
+				cur.ForHomeID = home
+			}
 		case "entry.checked":
 			if cur != nil && cur.CheckedHLC == nil {
 				cur.CheckedHLC, cur.CheckedBy = ptr(ev.HLC), ptr(ev.PersonID)
@@ -271,6 +277,25 @@ func replayEntries(s Store, listID, itemID string) error {
 		}
 	}
 	return nil
+}
+
+// editedHome reads for_home_id off an entry.edited: the id, or nil for an
+// explicit null, and whether the key was there at all.
+func editedHome(ev Event) (home *string, named bool) {
+	var p struct {
+		ForHomeID json.RawMessage `json:"for_home_id"`
+	}
+	if err := decode(ev, &p); err != nil || p.ForHomeID == nil {
+		return nil, false
+	}
+	var id *string
+	if err := json.Unmarshal(p.ForHomeID, &id); err != nil {
+		return nil, false
+	}
+	if id != nil && *id == "" {
+		id = nil
+	}
+	return id, true
 }
 
 func sortedKeys(m map[string]bool) []string {

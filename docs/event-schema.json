@@ -33,7 +33,7 @@
     "list.renamed": {"type": "object", "required": ["list_id", "name"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "name": {"$ref": "#/$defs/name"}, "colour": {"type": "string", "maxLength": 32}}},
     "list.archived": {"type": "object", "required": ["list_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}}},
     "entry.added": {"type": "object", "required": ["list_id", "item_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "item_id": {"$ref": "#/$defs/id"}, "note": {"$ref": "#/$defs/note"}, "qty": {"$ref": "#/$defs/qty"}, "unit": {"$ref": "#/$defs/unit"}, "for_home_id": {"$ref": "#/$defs/idOrNull"}}},
-    "entry.edited": {"type": "object", "required": ["list_id", "item_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "item_id": {"$ref": "#/$defs/id"}, "note": {"$ref": "#/$defs/note"}, "qty": {"$ref": "#/$defs/qty"}, "unit": {"$ref": "#/$defs/unit"}}},
+    "entry.edited": {"type": "object", "required": ["list_id", "item_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "item_id": {"$ref": "#/$defs/id"}, "note": {"$ref": "#/$defs/note"}, "qty": {"$ref": "#/$defs/qty"}, "unit": {"$ref": "#/$defs/unit"}, "for_home_id": {"$ref": "#/$defs/idOrNull"}}},
     "entry.checked": {"type": "object", "required": ["list_id", "item_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "item_id": {"$ref": "#/$defs/id"}}},
     "entry.unchecked": {"type": "object", "required": ["list_id", "item_id"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "item_id": {"$ref": "#/$defs/id"}}},
     "entry.cleared": {"type": "object", "required": ["list_id", "before_hlc"], "properties": {"list_id": {"$ref": "#/$defs/id"}, "before_hlc": {"$ref": "#/$defs/hlc"}}},

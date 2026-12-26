@@ -51,7 +51,7 @@ final class Shutter {
     }
 }
 
-struct CameraView: PlatformViewRepresentable {
+struct CameraView: UIViewRepresentable {
     var shutter: Shutter
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -66,26 +66,32 @@ struct CameraView: PlatformViewRepresentable {
         coordinator.start(in: view)
         let shutter = self.shutter
         shutter.attach { done in coordinator.capture(done) }
-        coordinator.onStop = { Task { @MainActor in shutter.detach() } }
+        coordinator.onStop = { shutter.detach() }
         return view
     }
 
+    /// Unchecked, and safe by hand: who waits for the picture (pending) and what to do at the
+    /// end (onStop) live on the main actor, where the camera's callback hands the bytes over;
+    /// the session and the output are only touched on their own queue.
     final class Coordinator: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
         private let session = AVCaptureSession()
         private let output = AVCapturePhotoOutput()
         private let queue = DispatchQueue(label: "nl.w4j.doma.camera")
-        private var pending: (@MainActor (Data?) -> Void)?
-        var onStop: (() -> Void)?
+        @MainActor private var pending: (@MainActor (Data?) -> Void)?
+        @MainActor var onStop: (@MainActor () -> Void)?
 
-        func start(in view: PreviewView) {
+        @MainActor func start(in view: PreviewView) {
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.videoGravity = .resizeAspectFill
             view.previewLayer = preview
             let session = self.session
             let output = self.output
-            queue.async {
-                AVCaptureDevice.requestAccess(for: .video) { granted in
-                    guard granted, let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device) else { return }
+            let queue = self.queue
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                guard granted else { return }
+                // the answer comes on a queue of the system's: the session is set up on its own
+                queue.async {
+                    guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device) else { return }
                     session.beginConfiguration()
                     session.sessionPreset = .photo
                     if session.canAddInput(input) { session.addInput(input) }
@@ -96,7 +102,7 @@ struct CameraView: PlatformViewRepresentable {
             }
         }
 
-        func stop() {
+        @MainActor func stop() {
             let session = self.session
             queue.async { session.stopRunning() }
             onStop?()
@@ -118,9 +124,11 @@ struct CameraView: PlatformViewRepresentable {
 
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
             let data = error == nil ? photo.fileDataRepresentation() : nil
-            let done = pending
-            pending = nil
-            Task { @MainActor in done?(data) }
+            Task { @MainActor in
+                let done = self.pending
+                self.pending = nil
+                done?(data)
+            }
         }
     }
 }

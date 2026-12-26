@@ -1,6 +1,7 @@
-// The lock: when the person asked for it in Settings, the app covers itself whenever it comes
-// back to the front and asks Face ID, Touch ID or the passcode. The cover is the ground with
-// the mark and one button; nothing of the lists shows through. Kept on the device only.
+// The lock: when the person asked for it in Settings, the app covers itself as soon as it is
+// not in front, so the app switcher shows the cover too, and on the way back asks Face ID,
+// Touch ID or the passcode, whichever the phone has. The cover is the ground with the mark and
+// one button; nothing of the lists shows through. Kept on the device only.
 import LocalAuthentication
 import SwiftUI
 
@@ -33,35 +34,86 @@ enum LockAfter: Int, CaseIterable, Identifiable {
     }
 }
 
+/// What this phone unlocks with: its name in the words of Settings and its symbol.
+enum LockKind {
+    case faceID, touchID, passcode
+
+    /// What the phone has now; nil when it has no passcode at all, and so nothing to lock with.
+    static var current: LockKind? {
+        let ctx = LAContext()
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return nil }
+        // the biometry is known once a policy was asked about
+        _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch ctx.biometryType {
+        case .faceID: return .faceID
+        case .touchID: return .touchID
+        default: return .passcode
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        case .passcode: "lock"
+        }
+    }
+
+    /// The Settings switch.
+    var title: LocalizedStringKey {
+        switch self {
+        case .faceID: "Lock with Face ID"
+        case .touchID: "Lock with Touch ID"
+        case .passcode: "Lock with the passcode"
+        }
+    }
+
+    /// The line under the switch.
+    var footer: LocalizedStringKey {
+        switch self {
+        case .faceID: "Face ID, or the passcode, when you come back to doma after that long away."
+        case .touchID: "Touch ID, or the passcode, when you come back to doma after that long away."
+        case .passcode: "The passcode, when you come back to doma after that long away."
+        }
+    }
+}
+
 struct Lock: ViewModifier {
     @AppStorage("lock.biometrics") private var enabled = false
     @AppStorage("lock.after") private var after = LockAfter.immediately.rawValue
     @Environment(\.scenePhase) private var phase
-    @State private var locked = false
+    @Environment(Session.self) private var session
+    /// A launch starts locked, from its first frame; the ask follows once the scene is active.
+    @State private var locked = UserDefaults.standard.bool(forKey: "lock.biometrics") && !UITestHooks.testing
+    /// doma is not in front: the cover is up, so the app switcher's picture and the first frame
+    /// on the way back show the mark and nothing of the lists.
+    @State private var away = false
     @State private var asking = false
     /// When the app last went to the background; the grace runs from here.
     @State private var left: Date?
 
+    private var covered: Bool { enabled && (locked || away) }
+
     func body(content: Content) -> some View {
         content
             .overlay {
-                if enabled, locked {
+                if covered {
                     cover
-                        .transition(.opacity)
+                        // up at once, away with a fade
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
-            .animation(.easeOut(duration: Tokens.motionBase), value: locked)
-            .onAppear {
-                // a launch starts locked; the ask follows once the scene is active
-                if enabled, !UITestHooks.testing { locked = true }
-            }
+            .animation(.easeOut(duration: Tokens.motionBase), value: covered)
             // the Face ID sheet itself takes the app to inactive and back, so only background
             // locks, and only a locked app asks on return
             .onChange(of: phase) { _, now in
-                guard enabled else { locked = false; return }
+                guard enabled else { locked = false; away = false; return }
                 switch now {
                 case .background:
+                    away = true
                     if left == nil { left = Date() }
+                case .inactive:
+                    away = true
                 case .active:
                     // back within the grace: stay open; past it, or at launch: ask
                     if let left, !locked {
@@ -69,12 +121,16 @@ struct Lock: ViewModifier {
                         if grace.due(left: left, now: Date()) { locked = true }
                     }
                     left = nil
+                    away = false
                     if locked { unlock() }
                 default:
                     break
                 }
             }
             .onChange(of: enabled) { _, on in if !on { locked = false } }
+            // what a sheet above the cover reads: Scan signs no browser in while this is on
+            .onChange(of: enabled && locked, initial: true) { _, on in session.locked = on }
+            .onChange(of: ObjectIdentifier(session)) { session.locked = enabled && locked }
     }
 
     private var cover: some View {
@@ -82,13 +138,16 @@ struct Lock: ViewModifier {
             Tokens.ground.ignoresSafeArea()
             VStack(spacing: Tokens.space5) {
                 Mark(size: 48)
-                Button {
-                    unlock()
-                } label: {
-                    Label("Unlock", systemImage: "faceid")
+                if locked {
+                    Button {
+                        unlock()
+                    } label: {
+                        Label("Unlock", systemImage: (LockKind.current ?? .passcode).symbol)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .controlSize(.large)
+                    .accessibilityIdentifier("unlock")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
             }
         }
         .accessibilityAddTraits(.isModal)

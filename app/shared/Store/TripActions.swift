@@ -109,10 +109,10 @@ enum TripActions {
     }
 
     /// Arrived: one trip.arrived with the packed items; the fold flags them out at the from-home
-    /// and have at the to-home.
+    /// and have at the to-home. Nothing packed is an arrival all the same: the trip is over.
     @discardableResult
     static func arrive(_ trip: TripRow, packed: [String], in session: Session) throws -> String? {
-        guard !packed.isEmpty, trip.fromHomeID != trip.toHomeID else { return nil }
+        guard trip.fromHomeID != trip.toHomeID else { return nil }
         try session.record(Kind.tripArrived, TripPayload(tripID: trip.id, fromHomeID: trip.fromHomeID, toHomeID: trip.toHomeID, moved: packed))
         return trip.id
     }

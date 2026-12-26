@@ -306,6 +306,15 @@ final class DomaUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertEqual(button.label, "Sign in the browser", "the button says what the code does")
         button.tap()
+        // the code only asks: which doma, as whom, and one button that does it
+        let confirm = app.buttons["vouch-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the phone asks before it signs a browser in")
+        let asked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sign in a browser on \(base.host ?? "")")).firstMatch
+        XCTAssertTrue(asked.exists, "the question names the doma")
+        XCTAssertTrue(asked.label.hasSuffix("as Jaro?"), asked.label)
+        let early = try fetch(browser, URLRequest(url: base.appendingPathComponent("/app/wait/\(token)")))
+        XCTAssertEqual((early.response as? HTTPURLResponse)?.statusCode, 204, "the browser still waits: nothing is signed in before the button")
+        confirm.tap()
         XCTAssertTrue(app.descendants(matching: .any)["vouched"].waitForExistence(timeout: 20), "the phone says the browser is in")
         let (data, response) = try fetch(browser, URLRequest(url: base.appendingPathComponent("/app/wait/\(token)")))
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
@@ -482,9 +491,12 @@ final class DomaUITests: XCTestCase {
         let bring = app.descendants(matching: .any)["bring-melk"].firstMatch
         XCTAssertTrue(bring.waitForExistence(timeout: 10), "melk is on the bring list")
         let arrived = app.descendants(matching: .any)["arrived"].firstMatch
-        XCTAssertFalse(arrived.isEnabled, "nothing packed yet")
+        XCTAssertEqual(arrived.label, "Arrived", "nothing packed yet")
         bring.tap()
-        XCTAssertTrue(arrived.isEnabled)
+        XCTAssertEqual(arrived.label, "Arrived with 1")
+        // arriving moves flags and cannot be taken back: the first tap asks, the second arrives
+        arrived.tap()
+        XCTAssertEqual(arrived.label, "Really arrived?")
         arrived.tap()
         XCTAssertTrue(app.descendants(matching: .any)["plan-trip"].waitForExistence(timeout: 10), "arriving goes back to the trips")
         XCTAssertFalse(tripRow.exists, "the trip is over")

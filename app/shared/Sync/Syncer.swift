@@ -1,8 +1,10 @@
 // Syncer moves the outbox up and the log down (docs/design.md, Client side): on foreground,
 // 300 ms after an outbox write, every 10 s while a list screen is visible and every 5 s in shop
 // mode, on a silent push, and on the background refresh, one request per server. A failure
-// is one small offline badge; the next sync catches up. A 401 means this device is revoked
-// there, and the store for that server is wiped.
+// is one small offline badge; the next sync catches up. Only a 401 whose problem document says
+// "revoked" means this device is revoked there, and the store for that server is wiped; a 401
+// for a wrong clock says so in Settings, and any other 401 (a proxy's, a replay) is a failure
+// like the rest: nothing on the device is touched.
 import Foundation
 import Observation
 
@@ -52,7 +54,7 @@ final class Syncer {
         var scopes: [Scope]
     }
 
-    private let store: DomaStore
+    let store: DomaStore
     private let servers: @MainActor () -> [Server]
     private let revoked: @MainActor (String) -> Void
     private let removed: @MainActor (Scope) -> Void
@@ -60,9 +62,21 @@ final class Syncer {
     private var poller: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var again = false
+    /// The screens that want polling now, each by a token of its own: the list and the cards
+    /// each ask and each let go, in whatever order the system shows and hides them.
+    @ObservationIgnored private var polling: Set<UUID> = []
+    /// Failed exchanges in a row of any kind: the poll waits longer after each.
+    @ObservationIgnored private var misses = 0
+    /// Until when a server asked to be left alone (429 with Retry-After).
+    @ObservationIgnored private var notBefore: Date?
+    /// Pending pictures the server did not know, by photo id: how often it said so.
+    @ObservationIgnored var unknownPhotos: [String: Int] = [:]
+    @ObservationIgnored var now: () -> Date = { Date() }
 
     static let eventsPerRequest = 2000
     static let debounceMilliseconds = 300
+    static let pollSeconds: Double = 5
+    static let pollSecondsMax: Double = 60
 
     init(store: DomaStore,
          servers: @escaping @MainActor () -> [Server],
@@ -76,31 +90,62 @@ final class Syncer {
 
     /// After an outbox write: one sync, 300 ms after the last kick.
     func kick() {
+        kick(after: Double(Self.debounceMilliseconds) / 1000)
+    }
+
+    private func kick(after seconds: Double) {
         debounce?.cancel()
         debounce = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.debounceMilliseconds))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             await self?.sync()
         }
     }
 
-    /// Every `seconds` while a screen wants it; nil stops.
-    func setPolling(seconds: Double?) {
-        poller?.cancel()
-        poller = nil
-        guard let seconds else { return }
+    /// A screen wants polling while it shows: it begins and ends with its own token, and the
+    /// polling runs while any screen still wants it.
+    func beginPolling(_ token: UUID) {
+        polling.insert(token)
+        guard poller == nil else { return }
         poller = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(seconds))
+                try? await Task.sleep(for: .seconds(self?.pollInterval ?? Self.pollSeconds))
                 guard !Task.isCancelled else { return }
                 await self?.sync()
             }
         }
     }
 
+    func endPolling(_ token: UUID) {
+        polling.remove(token)
+        guard polling.isEmpty else { return }
+        poller?.cancel()
+        poller = nil
+    }
+
+    var isPolling: Bool { poller != nil }
+
+    /// Every 5 s while all is well; twice as long after each failed exchange, up to a minute.
+    var pollInterval: Double {
+        min(Self.pollSecondsMax, Self.pollSeconds * pow(2, Double(min(misses, 8))))
+    }
+
+    /// Stops the exchange under way, as when the system ends the background time: the request
+    /// is cancelled and nothing is counted as a failure.
+    func cancel() {
+        again = false
+        running?.cancel()
+    }
+
     /// One full exchange: loops while the server has more or the outbox is not empty. A second
-    /// call while one runs waits for it and runs once more.
+    /// call while one runs waits for it and runs once more. While a server asked to be left
+    /// alone nothing is sent; one try follows when the wait is over.
     func sync() async {
+        if let wait = notBefore?.timeIntervalSince(now()), wait > 0 {
+            kick(after: wait)
+            return
+        }
+        notBefore = nil
         if let running {
             again = true
             await running.value
@@ -131,14 +176,29 @@ final class Syncer {
                 if try await exchange(server) { sentAny = true }
                 await uploadPending(server)
                 status = ServerStatus(lastSyncedAt: Date())
-            } catch ClientError.unauthorized {
-                // this device is revoked there: that server's store goes; with no other, the
-                // app returns to Scan
+            } catch is CancellationError {
+                // stopped from outside: no word on how the family's doma is doing
+                return
+            } catch ClientError.unauthorized(let p) where p?.type == Self.problemRevoked {
+                // this device is revoked there, in the server's own words: that server's store
+                // goes; with no other, the app returns to Scan
                 byServer[server.serverID] = nil
                 revoked(server.serverID)
                 continue
+            } catch ClientError.unauthorized(let p) {
+                // any other 401 keeps everything: a clock more than five minutes off is said in
+                // the family's words, the rest (a proxy's answer, a replay) is a failed exchange
+                ok = false
+                lost = true
+                status.failures += 1
+                status.offline = status.failures >= 2
+                status.lastError = p?.type == Self.problemClock
+                    ? String(localized: "This phone's date and time look wrong. Check them in Settings.")
+                    : p?.message ?? "Unexpected answer (401)"
+                problem = problem ?? status.lastError
             } catch ClientError.rateLimited(let wait) {
                 ok = false
+                notBefore = max(notBefore ?? .distantPast, now().addingTimeInterval(wait))
                 status.lastError = "Too many requests; waiting \(Int(wait)) s"
                 problem = problem ?? status.lastError
             } catch let e as ClientError {
@@ -179,9 +239,11 @@ final class Syncer {
             if offline, sentAny { caughtUpAt = Date() }
             offline = false
             failures = 0
+            misses = 0
             lastError = nil
             lastSyncedAt = Date()
         } else {
+            misses += 1
             if lost { failures += 1 }
             offline = failures >= 2
             lastError = problem
@@ -195,6 +257,7 @@ final class Syncer {
         let scopes = scopes ?? server.scopes
         var sentAny = false
         for _ in 0..<50 {
+            try Task.checkCancellation()
             var request = SyncRequest(households: [])
             var sent: [String: [String]] = [:]
             let per = max(1, Self.eventsPerRequest / scopes.count)
@@ -208,11 +271,27 @@ final class Syncer {
             for hh in response.households {
                 guard let scope = scopes.first(where: { $0.householdID == hh.id }) else { continue }
                 let done = hh.accepted + hh.rejected.map(\.id)
-                try await store.db.write { db in try DomaStore.dequeue(db, scope, ids: done) }
+                let refused = !hh.rejected.isEmpty
+                try await store.db.write { db in
+                    try DomaStore.dequeue(db, scope, ids: done)
+                    // what a refused event did here must go with it: the household starts again
+                    if refused { try DomaStore.restart(db, scope) }
+                }
                 for r in hh.rejected {
                     rejected.append((r.id, r.reason))
                 }
                 if !hh.accepted.isEmpty || !hh.rejected.isEmpty { progressed = true }
+                // this answer's events were for the old cursor: the next round asks from the start
+                if refused { continue }
+                if let head = hh.head {
+                    // a log that ends below this device's cursor is a doma restored from a
+                    // backup: what this device wrote after it goes up again
+                    let device = server.clock.device
+                    if try await store.db.write({ db in try DomaStore.rewind(db, scope, head: head, device: device) }) {
+                        progressed = true
+                        continue
+                    }
+                }
                 if let snap = hh.snapshot, let url = URL(string: snap) {
                     let doc = try await client.snapshot(url)
                     let seq = doc.seq ?? Int64(url.lastPathComponent) ?? 0
@@ -242,6 +321,11 @@ final class Syncer {
         }
         return sentAny
     }
+
+    /// The problem types a 401 carries (internal/auth): the key is unknown or revoked, or the
+    /// request's time is more than five minutes from the server's.
+    static let problemRevoked = "revoked"
+    static let problemClock = "clock"
 
     private struct MemberRemoved: Decodable {
         var personID: String

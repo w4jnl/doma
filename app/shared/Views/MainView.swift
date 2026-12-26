@@ -79,7 +79,16 @@ struct ListsHome: View {
                     ListView(listID: id, overview: { path = NavigationPath([Route.all]) })
                         .id(id)
                 } else {
-                    Tokens.ground
+                    // joined, and the family's lists have not come down yet
+                    VStack(spacing: Tokens.space3) {
+                        Mark(size: 32)
+                        HelpLine(text: "Fetching your family's lists.")
+                        OfflineBadge()
+                    }
+                    .padding(.horizontal, Tokens.space5)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Tokens.ground)
+                    .accessibilityIdentifier("lists-loading")
                 }
             }
             .navigationDestination(for: Route.self) { _ in

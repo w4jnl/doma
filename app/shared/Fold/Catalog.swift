@@ -150,16 +150,11 @@ enum Catalog {
         for it in old { oldRows[it.id] = it }
 
         let c = State()
-        // base: items the log does not know (a snapshot's), replayed as the events that made
-        // them, at their own stamps, among the log's events
-        var logged = Set<String>()
-        for ev in events {
-            let p = try ev.decode(ItemPayload.self)
-            for id in [p.itemID, p.keepID, p.dropID] {
-                if let id { logged.insert(id) }
-            }
-        }
-        let base = old.filter { !logged.contains($0.id) }
+        // base: items whose making the log does not hold (a snapshot's), replayed as the events
+        // that made them, at their own stamps, among the log's events. A later event that
+        // names such a row, a merge or a rename, builds on it and does not take its place
+        let stamps = Set(events.map(\.hlc))
+        let base = old.filter { !stamps.contains($0.createdHLC) }
         let baseIDs = Set(base.map(\.id))
         var pseudo = Set<String>()
         if !base.isEmpty {
@@ -186,6 +181,13 @@ enum Catalog {
                 let h = max(it.createdHLC, oldRows[owner]?.createdHLC ?? it.createdHLC)
                 named(it.id, it.name, h)
                 merged(owner, it.id, h)
+            }
+            // a base row that stands retired was retired after everything that could have brought
+            // it back, the merges into it among them: its archive is replayed too, at its own
+            // time and after the other seeds of that moment, or a seeded merge would revive it
+            for it in base where it.mergedInto == nil {
+                guard let at = it.archivedAt else { continue }
+                seed.append(Event(id: "base:archived:" + it.id, personID: "", hlc: HLC(wall: at, counter: HLC.maxCounter, device: "-"), kind: Kind.itemArchived, payload: ItemPayload(itemID: it.id).jsonValue))
             }
             for a in try s.aliases() where baseIDs.contains(a.itemID) {
                 let id = "alias:" + a.normName

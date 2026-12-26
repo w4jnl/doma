@@ -20,8 +20,7 @@ struct ListsView: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var renameColour = ""
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
     @FocusState private var nameFocused: Bool
     @FocusState private var renameFocused: Bool
 
@@ -113,7 +112,6 @@ struct ListsView: View {
                     } label: {
                         Label("New list", systemImage: "plus")
                     }
-                    .keyboardShortcut("n", modifiers: .command)
                 }
             }
         }
@@ -168,22 +166,23 @@ struct ListsView: View {
             .contextMenu {
                 Button("Rename") { startRename(l) }
                 if l.isPersonal {
-                    Button("Share with the family") { share(l) }
+                    Button("Share with the family") { arming.arm(Self.sharing + l.id) }
                 }
                 if !l.isDefault {
-                    Button("Archive") { arm(l) }
+                    Button("Archive") { arming.arm(l.id) }
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !l.isDefault {
-                    Button("Archive") { arm(l) }
+                    Button("Archive") { arming.arm(l.id) }
+                        .tint(SwipeTint.quiet)
                 }
                 if l.isPersonal {
-                    Button("Share with the family") { share(l) }
-                        .tint(Tokens.inkMuted)
+                    Button("Share with the family") { arming.arm(Self.sharing + l.id) }
+                        .tint(SwipeTint.quiet)
                 }
                 Button("Rename") { startRename(l) }
-                    .tint(Tokens.accent)
+                    .tint(SwipeTint.edit)
             }
         }
     }
@@ -202,19 +201,14 @@ struct ListsView: View {
                     .accessibilityHidden(true)
             }
             Spacer()
-            if arming == l.id {
-                Button {
-                    arming = nil
-                    disarm?.cancel()
+            if arming.armed == l.id {
+                ArmedPill(title: "Really archive?", font: .body, arming: arming) {
                     try? ListActions.archiveList(l.id, in: session)
-                } label: {
-                    Text("Really archive?")
-                        .foregroundStyle(Tokens.onOut)
-                        .padding(.horizontal, Tokens.space2)
-                        .padding(.vertical, Tokens.space1)
-                        .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
                 }
-                .buttonStyle(.borderless)
+            } else if arming.armed == Self.sharing + l.id {
+                // sharing cannot be taken back: the family sees the list from then on
+                ArmedPill(title: "Really share?", font: .body, arming: arming) { share(l) }
+                    .accessibilityIdentifier("share-list-" + l.name)
             } else if l.openCount > 0 {
                 // the bare number, as the sidebar says it; a dot in accent before it when
                 // someone added something you have not seen; VoiceOver keeps the words
@@ -275,21 +269,15 @@ struct ListsView: View {
         if !keepEditing { renaming = nil }
     }
 
+    /// What is armed for a list's Share with the family, beside its id for Archive.
+    private static let sharing = "share:"
+
     /// The personal list becomes a household one, and the screen follows it when it can.
     private func share(_ l: ListSummary) {
         guard let id = try? ListActions.shareList(l, in: session) else { return }
         pick?(id)
     }
 
-    /// Archive waits four seconds for the second tap, in the row, as every destructive action.
-    private func arm(_ l: ListSummary) {
-        arming = l.id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == l.id { arming = nil }
-        }
-    }
 
     // MARK: New list
 

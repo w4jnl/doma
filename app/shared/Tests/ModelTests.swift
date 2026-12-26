@@ -78,6 +78,65 @@ final class ModelTests: XCTestCase {
         }
     }
 
+    /// The line Edit opens with reads back as the row it came from: name, quantity, unit and
+    /// note, so Done on an untouched line changes nothing.
+    func testTheEditLineRoundTrips() {
+        let rows: [(String, Double?, String?, String)] = [
+            ("melk", nil, nil, ""),
+            ("melk", 2, "x", ""),
+            ("melk", 2, nil, ""),
+            ("gehakt", 500, "g", ""),
+            ("melk", 1.5, "l", ""),
+            ("melk", nil, nil, "the small jar"),
+            ("melk", 2, "x", "the small jar"),
+            ("halfvolle melk", 2, "pak", "bio, if they have it"),
+            ("eieren", 12, "x", "vrije uitloop"),
+        ]
+        for (name, qty, unit, note) in rows {
+            let line = EntryText.line(name: name, qty: qty, unit: unit, note: note)
+            XCTAssertEqual(EntryText.parse(line), ParsedEntry(name: name, qty: qty, unit: qty == nil ? "" : unit ?? "x", note: note), line)
+        }
+        XCTAssertEqual(EntryText.line(name: "melk", qty: 2, unit: "x", note: "the small jar"), "melk 2x (the small jar)")
+        XCTAssertEqual(EntryText.line(name: "gehakt", qty: 500, unit: "g", note: ""), "gehakt 500 g")
+        XCTAssertEqual(EntryText.line(name: "melk", qty: nil, unit: nil, note: ""), "melk")
+    }
+
+    /// A run of digits too long to be a quantity is part of the name, and a quantity that
+    /// large coming from elsewhere is shown, not a crash.
+    func testAHugeNumberIsNoQuantity() {
+        XCTAssertEqual(EntryText.parse("melk 99999999999999999999"), ParsedEntry(name: "melk 99999999999999999999", qty: nil, unit: "", note: ""))
+        XCTAssertEqual(EntryText.parse("1000000 melk"), ParsedEntry(name: "1000000 melk", qty: nil, unit: "", note: ""))
+        XCTAssertEqual(EntryText.parse("melk 999999"), ParsedEntry(name: "melk", qty: 999_999, unit: "x", note: ""))
+        XCTAssertEqual(EntryRow.quantity(2, nil), "2x")
+        XCTAssertEqual(EntryRow.quantity(500, "g"), "500 g")
+        XCTAssertEqual(EntryRow.quantity(1.5, "l"), "1.5 l")
+        XCTAssertEqual(EntryRow.quantity(1e20, nil), "1e+20x")
+        XCTAssertFalse(EntryRow.quantity(.infinity, "kg").isEmpty)
+        XCTAssertFalse(EntryRow.quantity(.nan, nil).isEmpty)
+    }
+
+    /// Texts are cut to what the server takes: a name over 200 gives its rest to the note, and
+    /// every payload's text fields are held to their limits, whole characters only.
+    func testLongTextsAreCutToTheLimits() {
+        let long = String(repeating: "a", count: 250)
+        let p = EntryText.parse(long + " 2 (cold)")
+        XCTAssertEqual(p.name, String(repeating: "a", count: 200))
+        XCTAssertEqual(p.qty, 2)
+        XCTAssertEqual(p.note, String(repeating: "a", count: 50) + " cold", "nothing typed is lost")
+        XCTAssertEqual(EntryText.parse("melk (" + String(repeating: "n", count: 600) + ")").note.count, 500)
+        let payload = EntryPayload(listID: "L1", itemID: "I1", note: String(repeating: "n", count: 600), qty: 1, unit: String(repeating: "u", count: 20)).jsonValue
+        let cut = Limits.clamped(payload)
+        XCTAssertEqual(cut["note"]?.stringValue?.count, 500)
+        XCTAssertEqual(cut["unit"]?.stringValue?.count, 16)
+        XCTAssertEqual(cut["list_id"], payload["list_id"])
+        XCTAssertEqual(Limits.clamped(CardPayload(cardID: "C1", name: String(repeating: "n", count: 201), value: String(repeating: "7", count: 300)).jsonValue)["value"]?.stringValue?.count, 200)
+        // counted as the server counts, and no character is cut in half: a flag is two scalars
+        let flags = String(repeating: "🇳🇱", count: 150)
+        XCTAssertEqual(flags.clamped(to: 201).unicodeScalars.count, 200)
+        XCTAssertEqual(flags.clamped(to: 201).count, 100)
+        XCTAssertEqual("melk".clamped(to: 200), "melk")
+    }
+
     func testCanonicalDropsZeroFields() throws {
         var t = Tables()
         t.lists = [ShoppingList(id: "L1", name: "Shopping", isDefault: true, updatedHLC: HLC(wall: 900, device: "a"))]

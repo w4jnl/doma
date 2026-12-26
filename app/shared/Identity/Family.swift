@@ -142,6 +142,11 @@ final class FamilyModel {
         }
     }
 
+    /// Before a change from Settings: what is said after it is about that change.
+    func clearProblem() {
+        problem = nil
+    }
+
     func invite(role: String) async -> Invite? {
         guard let client = session.client, let base else { return nil }
         struct Body: Encodable { var role: String }
@@ -291,7 +296,11 @@ final class FamilyModel {
             switch e {
             case .problem(let p): return p.message
             case .transport: return String(localized: "Could not reach the family's doma. Try again in a moment.")
-            case .unauthorized: return String(localized: "This device is no longer part of the family.")
+            case .unauthorized(let p):
+                // only the server's own word says the device is out; a wrong clock is said as that
+                if p?.type == Syncer.problemRevoked { return String(localized: "This device is no longer part of the family.") }
+                if p?.type == Syncer.problemClock { return String(localized: "This phone's date and time look wrong. Check them in Settings.") }
+                return p?.message ?? String(localized: "Could not reach the family's doma. Try again in a moment.")
             case .rateLimited: return String(localized: "Too many requests. Try again in a moment.")
             case .badResponse: return String(localized: "Something went wrong. Try again.")
             }

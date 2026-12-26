@@ -24,14 +24,36 @@ enum BackgroundRefresh {
     }
 
     /// One exchange on the main actor, where the task stays; the next run is asked for first.
+    /// When the system ends the time, the exchange under way is cancelled and the task is
+    /// completed then; it is completed once, whichever comes first.
     @MainActor private static func run(_ task: BGAppRefreshTask) {
         schedule()
-        let work = Task { @MainActor in
+        let once = Once { ok in task.setTaskCompleted(success: ok) }
+        Task { @MainActor in
             await Session.current?.syncer.sync()
             Session.current?.refreshBadge()
-            task.setTaskCompleted(success: true)
+            once.finish(true)
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = {
+            Task { @MainActor in
+                Session.current?.syncer.cancel()
+                once.finish(false)
+            }
+        }
+    }
+
+    /// Runs its closure the first time it is finished and never again.
+    @MainActor final class Once {
+        private var done: ((Bool) -> Void)?
+
+        init(_ done: @escaping (Bool) -> Void) {
+            self.done = done
+        }
+
+        func finish(_ ok: Bool) {
+            done?(ok)
+            done = nil
+        }
     }
 
     /// Asks for the next run, about 15 minutes out.
@@ -85,11 +107,21 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return .newData
     }
 
-    /// Registers for pushes and asks, once, to show the family's adds and clears and the
-    /// badge; the system remembers the answer, and Settings says where to change it.
-    @MainActor static func enable() {
+    /// Registers for pushes, which asks the person nothing: a silent push is only a hint to
+    /// fetch, and reaches the app whatever they answered about showing notifications.
+    @MainActor static func register() {
         UIApplication.shared.registerForRemoteNotifications()
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// Asks to show the family's adds and clears and the badge, and waits for the answer. The
+    /// system asks once and remembers; doma asks right after a join and from its Settings row,
+    /// never by itself on a return to the app.
+    @MainActor @discardableResult
+    static func ask() async -> UNAuthorizationStatus {
+        guard !UITestHooks.testing else { return await notificationsAllowed() }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        register()
+        return await notificationsAllowed()
     }
 
     /// Whether the person lets the family's changes show as notifications.

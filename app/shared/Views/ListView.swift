@@ -18,6 +18,8 @@ struct ListView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// On screen, between appear and disappear.
     @State private var visible = false
+    /// This screen's claim on the syncer's polling, begun when it shows and ended when it goes.
+    @State private var pollToken = UUID()
     @State private var summary: Live<ListSummary?>?
     /// Things to do rather than to buy: the words change, homes and purchases do not apply.
     private var isTasks: Bool { summary?.value?.isTasks ?? false }
@@ -45,6 +47,8 @@ struct ListView: View {
     @State private var renamingMatch: String?
     @State private var matchText = ""
     @FocusState private var matchFocused: Bool
+    /// A match's Merge or Retire, armed in its row above the bar.
+    @State private var tidying = Arming()
     @State private var editing: String?
     @State private var editText = ""
     @State private var editHome: String?
@@ -168,7 +172,7 @@ struct ListView: View {
                 observe()
                 visible = true
                 beginVisit()
-                session.syncer.setPolling(seconds: 5)
+                session.syncer.beginPolling(pollToken)
                 front = .now
                 UIApplication.shared.isIdleTimerDisabled = true
             }
@@ -185,7 +189,7 @@ struct ListView: View {
                 stopDictation()
                 // the keyboard belongs to this screen: it goes when the screen goes
                 fieldFocused = false
-                session.syncer.setPolling(seconds: nil)
+                session.syncer.endPolling(pollToken)
                 UIApplication.shared.isIdleTimerDisabled = false
             }
             .onChange(of: rows?.value) { _, now in
@@ -245,10 +249,14 @@ struct ListView: View {
         Section {
             ForEach(open) { row in
                 entryRow(row)
+                    // a drag has no hands under VoiceOver: the same move, one place at a time
+                    .accessibilityAction(named: Text("Move up")) { step(row, by: -1, among: open) }
+                    .accessibilityAction(named: Text("Move down")) { step(row, by: 1, among: open) }
                     .transition(Motion.arrive(reduceMotion, from: .bottom))
             }
             .onMove { from, to in
-                try? ListActions.move(all, from: from, to: to, on: listID, in: session)
+                // the rows as they are shown: one just struck is still among them
+                try? ListActions.move(open, from: from, to: to, on: listID, in: session)
             }
         }
         if !struck.isEmpty {
@@ -272,6 +280,14 @@ struct ListView: View {
             }
                 .transition(.opacity.animation(.easeOut(duration: Tokens.motionBase).delay(Tokens.motionQuick)))
         }
+    }
+
+    /// One place up or down among the open rows as they are shown.
+    private func step(_ row: EntryRow, by: Int, among open: [EntryRow]) {
+        guard let i = open.firstIndex(where: { $0.id == row.id }) else { return }
+        let to = by < 0 ? i - 1 : i + 2
+        guard to >= 0, to <= open.count else { return }
+        try? ListActions.move(open, from: IndexSet(integer: i), to: to, on: listID, in: session)
     }
 
     /// Rows that arrived: the one added here scrolls into view; the others came from another
@@ -413,7 +429,6 @@ struct ListView: View {
             }
             .font(.subheadline.weight(.semibold))
             .accessibilityIdentifier("clear")
-            .keyboardShortcut(.delete, modifiers: .command)
         }
         .padding(.top, Tokens.space4)
         .padding(.bottom, Tokens.space2)
@@ -461,15 +476,7 @@ struct ListView: View {
     /// The accent disc and the field with no box.
     private var addField: some View {
         HStack(spacing: Tokens.space3) {
-            ZStack {
-                Circle()
-                    .fill(Tokens.accent)
-                    .frame(width: Tokens.space5, height: Tokens.space5)
-                Image(systemName: "plus")
-                    .font(.footnote.bold())
-                    .foregroundStyle(Tokens.onAccent)
-            }
-            .accessibilityHidden(true)
+            AddDisc(empty: text.trimmingCharacters(in: .whitespaces).isEmpty, add: addTyped) { fieldFocused = true }
             TextField("Add", text: $text, selection: $selection)
                 .accessibilityIdentifier("add-field")
                 .textFieldStyle(.plain)
@@ -573,6 +580,17 @@ struct ListView: View {
                         .padding(.horizontal, Tokens.space4)
                         .frame(minHeight: Tokens.rowH)
                         .background(Tokens.surface)
+                } else if let armed = armedTidy(m) {
+                    // Merge and Retire cannot be taken back: they ask once more, in the row
+                    HStack {
+                        Text(m.name)
+                            .foregroundStyle(Tokens.ink)
+                        Spacer()
+                        armed
+                    }
+                    .padding(.horizontal, Tokens.space4)
+                    .frame(minHeight: Tokens.rowH)
+                    .background(Tokens.surface)
                 } else {
                 Button {
                     add(itemID: m.itemID)
@@ -637,17 +655,31 @@ struct ListView: View {
         if !others.isEmpty {
             Menu("Merge into…") {
                 ForEach(others) { o in
-                    Button(o.name) {
-                        try? HomeActions.mergeItem(m.itemID, into: o.itemID, in: session)
-                        reloadMatches()
-                    }
+                    Button(o.name) { tidying.arm(Self.merging + m.itemID + ":" + o.itemID) }
                 }
             }
         }
-        Button("Retire", role: .destructive) {
-            try? HomeActions.retireItem(m.itemID, in: session)
-            reloadMatches()
+        Button("Retire", role: .destructive) { tidying.arm(Self.retiring + m.itemID) }
+    }
+
+    private static let retiring = "retire:"
+    private static let merging = "merge:"
+
+    /// The armed second tap for a match, when its Retire or one of its merges is armed.
+    private func armedTidy(_ m: Match) -> ArmedPill? {
+        if tidying.armed == Self.retiring + m.itemID {
+            return ArmedPill(title: "Really retire?", arming: tidying) {
+                try? HomeActions.retireItem(m.itemID, in: session)
+                reloadMatches()
+            }
         }
+        for o in matches.prefix(5) where tidying.armed == Self.merging + m.itemID + ":" + o.itemID {
+            return ArmedPill(title: "Really merge into \(o.name)?", arming: tidying) {
+                try? HomeActions.mergeItem(m.itemID, into: o.itemID, in: session)
+                reloadMatches()
+            }
+        }
+        return nil
     }
 
     private func matchRenameField(_ m: Match) -> some View {
@@ -690,7 +722,7 @@ struct ListView: View {
                             .font(.footnote)
                             .foregroundStyle(Tokens.ink)
                             .padding(.horizontal, Tokens.space3)
-                            .frame(height: Tokens.chipH)
+                            .frame(minHeight: Tokens.chipH)
                             .background(Tokens.surface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Tokens.line))
                             .contentShape(Capsule())
@@ -760,6 +792,9 @@ struct ListView: View {
             return
         }
         if wasOpen { strikes += 1 } else { restores += 1 }
+        // what the tap did, said: the row moves away from under the finger
+        let said: String = wasOpen ? (isTasks ? String(localized: "Done: \(row.name)") : String(localized: "Got: \(row.name)")) : String(localized: "Put back: \(row.name)")
+        AccessibilityNotification.Announcement(said).post()
         release?.cancel()
         release = Task {
             try? await Task.sleep(for: .seconds(Self.holdSeconds))
@@ -804,16 +839,15 @@ struct ListView: View {
             .animation(.easeOut(duration: Tokens.motionBase), value: flashed.contains(row.id))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Not needed") { try? ListActions.remove(row, on: listID, in: session) }
-                    .tint(Tokens.inkMuted)
+                    .tint(SwipeTint.quiet)
                 Button("Edit") { startEdit(row) }
-                    .tint(Tokens.accent)
+                    .tint(SwipeTint.edit)
             }
         }
     }
 
     private func startEdit(_ row: EntryRow) {
-        editText = row.detail.isEmpty ? row.name : row.name + " " + row.quantity
-        if !row.note.isEmpty { editText += " " + row.note }
+        editText = ListActions.editLine(of: row)
         editHome = row.forHomeID
         editing = row.id
         editFocused = true
@@ -842,7 +876,7 @@ struct ListView: View {
                         .font(.footnote)
                         .foregroundStyle(Tokens.inkMuted)
                         .padding(.horizontal, Tokens.space2)
-                        .frame(height: Tokens.chipH)
+                        .frame(minHeight: Tokens.chipH)
                         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.radiusXS))
                         .overlay(RoundedRectangle(cornerRadius: Tokens.radiusXS).strokeBorder(Tokens.line))
                 }
@@ -894,7 +928,6 @@ struct EntryRowView: View {
     /// Just struck or restored and keeping its place for a breath: the word for the second
     /// tap sits at the row's edge, so what happened reads and the way back has a name.
     var held: Bool = false
-    var strike: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pop = false
 
@@ -905,20 +938,9 @@ struct EntryRowView: View {
 
     var body: some View {
         HStack(spacing: Tokens.space3) {
-            Group {
-                if let strike {
-                    Button(action: strike) {
-                        symbol
-                    }
-                    .buttonStyle(.plain)
-                    .help(checked ? Text("Put back") : Text("Got it"))
-                    .accessibilityLabel(checked ? Text("Put back") : Text("Got it"))
-                } else {
-                    symbol
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(width: Tokens.space5)
+            symbol
+                .accessibilityHidden(true)
+                .frame(width: Tokens.space5)
             .overlay(alignment: .topTrailing) {
                 if isNew { UnseenDot().transition(.opacity) }
             }
@@ -952,7 +974,7 @@ struct EntryRowView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Tokens.accent)
                     .padding(.horizontal, Tokens.space2)
-                    .frame(height: Tokens.space5)
+                    .frame(minHeight: Tokens.space5)
                     .background(Tokens.accentSoft, in: Capsule())
                     .transition(.opacity)
                     .accessibilityHidden(true)
@@ -962,10 +984,9 @@ struct EntryRowView: View {
                     .font(.caption)
                     .foregroundStyle(Tokens.inkMuted)
                     .padding(.horizontal, Tokens.space2)
-                    .frame(height: Tokens.space5)
+                    .frame(minHeight: Tokens.space5)
                     .background(Tokens.surface, in: Capsule())
                     .overlay(Capsule().strokeBorder(Tokens.line))
-                    .help(Text("For \(home)"))
             }
             if !row.quantity.isEmpty {
                 Text(row.quantity)
@@ -986,9 +1007,19 @@ struct EntryRowView: View {
                 withAnimation(.easeOut(duration: 0.2)) { pop = false }
             }
         }
-        .accessibilityElement(children: strike == nil ? .ignore : .contain)
-        .accessibilityLabel(Text(checked ? "checked, \(row.name) \(row.detail)\(gotBy.map { ", got by \($0)" } ?? "")" : "\(isNew ? "new, " : "")\(row.name) \(row.detail)"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
         .accessibilityHint(held ? Text(checked ? "Tap again to put back" : "Tap again to strike") : Text(""))
+    }
+
+    /// What VoiceOver reads: the state when it has one, the name with its quantity and note,
+    /// and who got it; each piece in the person's language.
+    private var spoken: Text {
+        var parts: [Text] = []
+        if checked { parts.append(Text("checked")) } else if isNew { parts.append(Text("new")) }
+        parts.append(Text(verbatim: row.detail.isEmpty ? row.name : row.name + " " + row.detail))
+        if checked, let gotBy { parts.append(Text("got by \(gotBy)")) }
+        return parts.dropFirst().reduce(parts[0]) { Text("\($0), \($1)") }
     }
 
     private var symbol: some View {

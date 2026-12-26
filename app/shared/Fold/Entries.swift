@@ -138,6 +138,9 @@ enum Entries {
                 eras[i].note = p.note ?? ""
                 eras[i].qty = p.qty
                 eras[i].unit = p.unit
+                // the home is the edit's when it names one, none when it says null, and left
+                // alone when the key is absent, as older apps send it
+                if p.namesHome { eras[i].forHomeID = p.forHomeID?.isEmpty == false ? p.forHomeID : nil }
             case Kind.entryChecked:
                 if let i = cur, eras[i].checkedHLC == nil {
                     eras[i].checkedHLC = ev.hlc

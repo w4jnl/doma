@@ -229,7 +229,15 @@ func Generate(rnd *rand.Rand, n int) []fold.Event {
 			before := domain.HLC{Wall: wall - int64(rnd.IntN(80)), Device: string(rune('a' + dev))}
 			add(dev, "entry.cleared", map[string]any{"list_id": pick(listIDs), "before_hlc": before.String()})
 		case 14:
-			add(dev, "entry.edited", map[string]any{"list_id": pick(listIDs), "item_id": pick(itemIDs), "qty": rnd.IntN(9) + 1, "unit": "x", "note": "edited"})
+			p := map[string]any{"list_id": pick(listIDs), "item_id": pick(itemIDs), "qty": rnd.IntN(9) + 1, "unit": "x", "note": "edited"}
+			// an edit may name the entry's home, say there is none, or leave it
+			switch rnd.IntN(4) {
+			case 0:
+				p["for_home_id"] = pick(homeIDs)
+			case 1:
+				p["for_home_id"] = nil
+			}
+			add(dev, "entry.edited", p)
 		case 15:
 			add(dev, "entry.moved", map[string]any{"list_id": pick(listIDs), "item_id": pick(itemIDs), "sort": rnd.IntN(10)})
 		case 16:

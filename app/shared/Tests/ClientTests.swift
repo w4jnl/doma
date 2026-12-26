@@ -10,6 +10,7 @@ import UIKit
 final class ClientTests: XCTestCase {
     override func setUp() {
         StubProtocol.handler = nil
+        StubProtocol.hang = false
     }
 
     func client(credential: String? = "C1") -> SyncClient {
@@ -79,11 +80,22 @@ final class ClientTests: XCTestCase {
         } catch {
             XCTFail("\(error)")
         }
-        StubProtocol.handler = { _ in (401, Data(#"{"status":401,"title":"Unauthorized"}"#.utf8), [:]) }
+        // a 401 carries the server's problem document, whose type says why; a proxy's page has none
+        StubProtocol.handler = { _ in (401, Data(#"{"type":"clock","status":401,"title":"Unauthorized"}"#.utf8), [:]) }
         do {
             _ = try await c.sync(SyncRequest(households: []))
             XCTFail("no error")
-        } catch ClientError.unauthorized {
+        } catch ClientError.unauthorized(let p) {
+            XCTAssertEqual(p?.type, "clock")
+        } catch {
+            XCTFail("\(error)")
+        }
+        StubProtocol.handler = { _ in (401, Data("<html>Sign in</html>".utf8), [:]) }
+        do {
+            _ = try await c.sync(SyncRequest(households: []))
+            XCTFail("no error")
+        } catch ClientError.unauthorized(let p) {
+            XCTAssertNil(p)
         } catch {
             XCTFail("\(error)")
         }
@@ -121,6 +133,15 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(InviteLink("http://localhost:8086/i/abcdefghijklmnopqrstuv")?.server, URL(string: "http://localhost:8086"))
         XCTAssertEqual(InviteLink("doma://invite#abcdefghijklmnopqrstuv"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
         XCTAssertEqual(InviteLink("  abcdefghijklmnopqrstuv \n"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(InviteLink("doma://invite/abcdefghijklmnopqrstuv"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
+        // the invite page's app link names its doma: the host in the path, the code in the fragment
+        XCTAssertEqual(InviteLink("doma://invite/doma.example#abcdefghijklmnopqrstuv"), InviteLink(server: URL(string: "https://doma.example")!, token: "abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(InviteLink("doma://invite/doma.example:8443#abcdefghijklmnopqrstuv"), InviteLink(server: URL(string: "https://doma.example:8443")!, token: "abcdefghijklmnopqrstuv"))
+        // a host that happens to look like a code is still the host when a code follows it
+        XCTAssertEqual(InviteLink("doma://invite/abcdefghijklmnopqrstuv#ABCDEFGHIJKLMNOPQRSTUV")?.server, URL(string: "https://abcdefghijklmnopqrstuv"))
+        XCTAssertNil(InviteLink("doma://invite/doma.example#short"))
+        XCTAssertNil(InviteLink("doma://invite/doma.example:port#abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(VouchLink("doma://vouch/doma.example:8443#abcdefghijklmnopqrstuv")?.server, URL(string: "https://doma.example:8443"))
         XCTAssertNil(InviteLink("https://doma.example/g/abcdefghijklmnopqrstuv"))
         XCTAssertNil(InviteLink("short"))
         XCTAssertNil(InviteLink("https://doma.example/i/has space in it 1234567"))
@@ -151,6 +172,23 @@ final class ClientTests: XCTestCase {
         DeviceKey.forget()
         XCTAssertNil(DeviceKey.load())
     }
+
+    /// A new key is made only when the Keychain says there is none: any other answer is an
+    /// error, and nothing is put in the key's place.
+    func testAKeyIsMadeOnlyWhenTheKeychainHasNone() throws {
+        DeviceKey.forget()
+        XCTAssertThrowsError(try DeviceKey.loadOrMake(read: { (nil, errSecInteractionNotAllowed) })) { error in
+            guard case DeviceKey.KeyError.keychain(let status) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(status, errSecInteractionNotAllowed)
+        }
+        XCTAssertNil(DeviceKey.load(), "no key was made")
+        let k = try DeviceKey.loadOrMake(read: { (nil, errSecItemNotFound) })
+        XCTAssertEqual(DeviceKey.load(), k)
+        // with a key in place, a Keychain that will not answer does not get it replaced
+        XCTAssertThrowsError(try DeviceKey.loadOrMake(read: { (nil, errSecAuthFailed) }))
+        XCTAssertEqual(DeviceKey.load(), k)
+        DeviceKey.forget()
+    }
 }
 
 /// What a stub call saw.
@@ -161,12 +199,27 @@ final class Captured: @unchecked Sendable {
 
 /// A URLProtocol that answers from a handler.
 final class StubProtocol: URLProtocol {
-    nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, Data, [String: String]))?
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data, [String: String]))?
+    /// Answers nothing, as a server that is slow: the request waits until it is cancelled.
+    nonisolated(unsafe) static var hang = false
+
+    /// A session whose every request goes to the handler.
+    static func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    /// The body of a request as it reaches a URLProtocol, where it is a stream.
+    static func body(_ request: URLRequest) -> Data {
+        request.httpBody ?? request.httpBodyStream.map { read($0) } ?? Data()
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if Self.hang { return }
         guard let handler = Self.handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return

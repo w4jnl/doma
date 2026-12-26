@@ -68,11 +68,11 @@ struct TidyRow<Content: View>: View {
         .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + (indent ? Tokens.space5 + Tokens.space3 : 0) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Retire", role: .destructive) { arm() }
-                .tint(Tokens.out)
+                .tint(SwipeTint.remove)
             Button("Merge into…") { start(.merge, with: "") }
-                .tint(Tokens.inkMuted)
+                .tint(SwipeTint.quiet)
             Button("Rename") { start(.rename, with: name) }
-                .tint(Tokens.accent)
+                .tint(SwipeTint.edit)
         }
     }
 

@@ -73,8 +73,11 @@ enum ListActions {
 
     /// A row moved by drag: its sort lands between its new neighbours, which did not move. When
     /// two neighbours share a sort there is no room between them, and every row is renumbered.
+    /// The rows are the ones the screen shows above the divider, in its order: a row just struck
+    /// keeps its place there for a breath, and the drag's offsets count it.
     static func move(_ rows: [EntryRow], from source: IndexSet, to destination: Int, on listID: String, in session: Session) throws {
-        let before = rows.filter { !$0.isChecked }
+        let before = rows
+        guard source.allSatisfy({ before.indices.contains($0) }), (0...before.count).contains(destination) else { return }
         var open = before
         open.move(fromOffsets: source, toOffset: destination)
         let moved = Set(source.map { before[$0].id })
@@ -124,10 +127,21 @@ enum ListActions {
         try session.record(Kind.entryEdited, p)
     }
 
+    /// The line Edit opens with: the row as it would be typed, "melk 2x (the small jar)".
+    nonisolated static func editLine(of row: EntryRow) -> String {
+        EntryText.line(name: row.name, qty: row.qty, unit: row.unit, note: row.note)
+    }
+
     /// Edit, as the row's line would be typed ("melk 2 (the small jar)"): a changed name renames
     /// the item, the quantity, unit and note replace the entry's, and a changed home sets it.
+    /// The line is the one editLine(of:) gave: left as it was, nothing in it is read again, so
+    /// a name that would read differently typed fresh ("cola (zero)", "babyvoeding 2") stays.
     static func editLine(_ row: EntryRow, text: String, home: String?, on listID: String, in session: Session) throws {
-        let parsed = EntryText.parse(text)
+        var parsed = EntryText.parse(text)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == editLine(of: row) {
+            if home == row.forHomeID { return }
+            parsed = ParsedEntry(name: row.name, qty: row.qty, unit: row.unit ?? "", note: row.note)
+        }
         guard !Norm.name(parsed.name).isEmpty else { return }
         if Norm.name(parsed.name) != Norm.name(row.name) {
             try rename(row, to: parsed.name, in: session)
@@ -138,11 +152,11 @@ enum ListActions {
             p.unit = parsed.unit.isEmpty ? "x" : parsed.unit
         }
         if home != row.forHomeID {
+            // the edit names the home, or says there is none; a struck row stays struck
             p.forHomeID = home
-            try session.record(Kind.entryAdded, p)
-        } else {
-            try session.record(Kind.entryEdited, p)
+            p.namesHome = true
         }
+        try session.record(Kind.entryEdited, p)
     }
 
     static func rename(_ row: EntryRow, to name: String, in session: Session) throws {
