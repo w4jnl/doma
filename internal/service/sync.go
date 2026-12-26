@@ -291,6 +291,9 @@ func (s *Service) syncHousehold(ctx context.Context, v *events.Validator, person
 				return err
 			}
 			res.Accepted = append(res.Accepted, in.ID)
+			// the server's own stamps come after everything it has taken in: a change made
+			// on a page a moment after a phone's is the later of the two
+			s.clock.Observe(h)
 			if applied {
 				lastSeq = seq
 				if s.metrics != nil {

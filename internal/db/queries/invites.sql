@@ -16,6 +16,13 @@ ORDER BY expires_at;
 UPDATE invites SET used_by = ?, used_at = ?
 WHERE household_id = ? AND id = ? AND used_at IS NULL AND revoked_at IS NULL;
 
+-- name: RevokeDeviceInvites :exec
+-- the invites a person made for a device of their own and nobody used: they go when one of
+-- the person's devices is removed, since the one that made them may be the one that was lost
+UPDATE invites SET revoked_at = ?
+WHERE household_id IN (SELECT m.household_id FROM memberships m WHERE m.person_id = sqlc.arg(person_id))
+  AND for_person_id = sqlc.arg(person_id) AND used_at IS NULL AND revoked_at IS NULL;
+
 -- name: RevokeInvite :execrows
 UPDATE invites SET revoked_at = ?
 WHERE household_id = ? AND id = ? AND used_at IS NULL AND revoked_at IS NULL;

@@ -18,7 +18,10 @@ git fetch -q origin
 notes=$(awk -v v="$ver" '/^## /{p = ($2 == v)} p && !/^## /' CHANGELOG.md | sed '/./,$!d')
 [ -n "$notes" ] || { echo "release.sh: CHANGELOG.md has no \"## $ver (YYYY-MM-DD)\" section; write the release notes first (move the Unreleased items)" >&2; exit 1; }
 grep -qE "^## $ver \([0-9]{4}-[0-9]{2}-[0-9]{2}\)" CHANGELOG.md || { echo "release.sh: the CHANGELOG.md heading must be \"## $ver (YYYY-MM-DD)\"" >&2; exit 1; }
-go vet ./... && go test ./... >/dev/null && echo "tests ok"
+make lint
+go test -race ./... >/dev/null
+make e2e >/dev/null
+echo "lint, tests and e2e ok"
 
 git tag -a "v$ver" -m "doma v$ver"
 retry git push -q origin "v$ver"

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -95,5 +96,41 @@ func TestPasswordAndTokens(t *testing.T) {
 	}
 	if len(HashToken(tok)) != 32 || string(HashToken(tok)) == string(HashToken(tok+"x")) {
 		t.Error("token hash")
+	}
+}
+
+// A request is a replay by what was signed, not by how its signature is
+// spelled: base64 has sixteen spellings of the same 64 bytes.
+func TestAReplayIsRefusedHoweverItsSignatureIsSpelled(t *testing.T) {
+	for _, mk := range []func() (Signer, error){NewEd25519Signer, NewP256Signer} {
+		s, _ := mk()
+		key, _ := ParsePublicKey(s.Public())
+		now := time.Now()
+		r, _ := http.NewRequest(http.MethodPost, "https://x/sync/v1", nil)
+		body := []byte(`{}`)
+		if err := SignRequest(r, "cred", s, body, now); err != nil {
+			t.Fatal(err)
+		}
+		n := NewNonces()
+		sg, _ := ReadSignature(r)
+		if err := sg.Check(key, n, http.MethodPost, "/sync/v1", body, now); err != nil {
+			t.Fatalf("%s first: %v", key.Algo, err)
+		}
+		raw := []byte(r.Header.Get(HeaderSignature))
+		i := len(raw) - 3 // the last symbol before the padding carries four unused bits
+		const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+		pos := strings.IndexByte(abc, raw[i])
+		for d := 0; d < 16; d++ {
+			alt := append([]byte(nil), raw...)
+			alt[i] = abc[(pos&^15)|((pos+d)&15)]
+			r.Header.Set(HeaderSignature, string(alt))
+			sg, err := ReadSignature(r)
+			if err != nil {
+				continue
+			}
+			if sg.Check(key, n, http.MethodPost, "/sync/v1", body, now) == nil {
+				t.Errorf("%s: the same request passed again, spelled %d", key.Algo, d)
+			}
+		}
 	}
 }

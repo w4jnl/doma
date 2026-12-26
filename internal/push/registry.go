@@ -39,7 +39,7 @@ func (r ServiceRegistry) Changes(ctx context.Context, householdID string, after,
 	}
 	out := make([]Change, 0, len(rows))
 	for _, c := range rows {
-		out = append(out, Change{PersonID: c.PersonID, Person: c.Person, ListID: c.ListID, List: c.List, Item: c.Item, Cleared: c.Cleared})
+		out = append(out, Change{PersonID: c.PersonID, Person: c.Person, ListID: c.ListID, List: c.List, ListOwner: c.ListOwner, Item: c.Item, Cleared: c.Cleared})
 	}
 	return out, nil
 }

@@ -309,8 +309,8 @@ func (s *Service) WebSetFlag(ctx context.Context, sc domain.Scope, credentialID,
 		return domain.Invalid("state", "have, low or out")
 	}
 	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
-		if _, err := q.GetHome(ctx, db.GetHomeParams{HouseholdID: sc.HouseholdID, ID: homeID}); err != nil {
-			return nil, notFound(err)
+		if err := known(ctx, q, sc, homeID, itemID); err != nil {
+			return nil, err
 		}
 		return []fold.Event{s.guestEvent(sc, "flag.set", map[string]any{"home_id": homeID, "item_id": itemID, "state": state})}, nil
 	})
@@ -360,9 +360,24 @@ func (s *Service) WebRemoveStaple(ctx context.Context, sc domain.Scope, credenti
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+		if err := known(ctx, q, sc, homeID, itemID); err != nil {
+			return nil, err
+		}
 		return []fold.Event{s.guestEvent(sc, "staple.removed", map[string]any{"home_id": homeID, "item_id": itemID})}, nil
 	})
+}
+
+// known is the check before an event names a home and an item that came in a
+// request's path: both are this household's, or the request is for nothing.
+func known(ctx context.Context, q *db.Queries, sc domain.Scope, homeID, itemID string) error {
+	if _, err := q.GetHome(ctx, db.GetHomeParams{HouseholdID: sc.HouseholdID, ID: homeID}); err != nil {
+		return notFound(err)
+	}
+	if _, err := q.GetItem(ctx, db.GetItemParams{HouseholdID: sc.HouseholdID, ID: itemID}); err != nil {
+		return notFound(err)
+	}
+	return nil
 }
 
 // itemByName finds the item a typed name means, by normalised name or alias,
@@ -602,8 +617,13 @@ func (s *Service) WebPlanTrip(ctx context.Context, sc domain.Scope, credentialID
 		}
 		payload := map[string]any{"trip_id": id, "from_home_id": from, "to_home_id": to, "date": date}
 		if listID != "" {
-			if _, err := s.webList(ctx, q, sc, listID); err != nil {
+			l, err := s.webList(ctx, q, sc, listID)
+			if err != nil {
 				return nil, err
+			}
+			// the family shops for a trip together: not on one person's list, not on tasks
+			if l.OwnerPersonID != nil || l.Kind == "tasks" {
+				return nil, domain.Invalid("list", "a trip shops on one of the household's shopping lists")
 			}
 			payload["list_id"] = listID
 		}
@@ -616,7 +636,10 @@ func (s *Service) WebCancelTrip(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+		if _, err := q.GetTrip(ctx, db.GetTripParams{HouseholdID: sc.HouseholdID, ID: tripID}); err != nil {
+			return nil, notFound(err)
+		}
 		return []fold.Event{s.guestEvent(sc, "trip.cancelled", map[string]any{"trip_id": tripID})}, nil
 	})
 }
@@ -647,7 +670,16 @@ func (s *Service) WebAddToList(ctx context.Context, sc domain.Scope, credentialI
 		return err
 	}
 	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+		if _, err := q.GetItem(ctx, db.GetItemParams{HouseholdID: sc.HouseholdID, ID: itemID}); err != nil {
+			return nil, notFound(err)
+		}
+		// the trip's list, or the household's first when it has none or its own was archived
 		listID := v.Trip.ListID
+		if listID != "" {
+			if _, err := s.webList(ctx, q, sc, listID); err != nil {
+				listID = ""
+			}
+		}
 		if listID == "" {
 			id, err := q.DefaultListID(ctx, sc.HouseholdID)
 			if err != nil {

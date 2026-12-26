@@ -34,8 +34,11 @@ type Change struct {
 	Person   string
 	ListID   string
 	List     string
-	Item     string
-	Cleared  bool
+	// ListOwner is the person a personal list belongs to, empty for a shared one:
+	// what happens on it is said to nobody else.
+	ListOwner string
+	Item      string
+	Cleared   bool
 }
 
 // PushTargets returns the household's devices with a token that were not
@@ -98,6 +101,7 @@ func (s *Service) Changes(ctx context.Context, householdID string, after, upTo i
 	}
 	persons := map[string]string{}
 	lists := map[string]string{}
+	owners := map[string]string{}
 	items := map[string]string{}
 	var out []Change
 	for _, e := range rows {
@@ -122,10 +126,13 @@ func (s *Service) Changes(ctx context.Context, householdID string, after, upTo i
 			c.Person = pr.DisplayName
 		}
 		if name, ok := lists[p.ListID]; ok {
-			c.List = name
+			c.List, c.ListOwner = name, owners[p.ListID]
 		} else if l, err := q.GetList(ctx, db.GetListParams{HouseholdID: householdID, ID: p.ListID}); err == nil {
 			lists[p.ListID] = l.Name
-			c.List = l.Name
+			if l.OwnerPersonID != nil {
+				owners[p.ListID] = *l.OwnerPersonID
+			}
+			c.List, c.ListOwner = l.Name, owners[p.ListID]
 		}
 		if !c.Cleared && p.ItemID != "" {
 			if name, ok := items[p.ItemID]; ok {

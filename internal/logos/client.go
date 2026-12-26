@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	// the formats a logo download may come in
@@ -32,6 +33,8 @@ const (
 	MaxEdge = 256
 	// maxDownload bounds one logo download.
 	maxDownload = 4 << 20
+	// maxPixels refuses a picture that claims more than a logo needs.
+	maxPixels = 4_000_000
 	// DefaultURL is logo.dev's API.
 	DefaultURL = "https://api.logo.dev"
 )
@@ -76,7 +79,14 @@ func NewClient(cfg Config) *Client {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 20 * time.Second
 	}
-	return &Client{cfg: cfg, http: &http.Client{Timeout: cfg.Timeout}}
+	c := &Client{cfg: cfg}
+	c.http = &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+		if !c.ours(req.URL) {
+			return errors.New("the logo's address led away from logo.dev")
+		}
+		return nil
+	}}
+	return c
 }
 
 // Fetch asks for the logo of the shop at domain, or by name when the
@@ -139,12 +149,23 @@ func (c *Client) Fetch(ctx context.Context, domain, name string) (*Logo, error) 
 	return &Logo{PNG: pic, ETag: out.Data.ETag}, nil
 }
 
+// ours reports whether an address is logo.dev's: https on logo.dev or a host
+// under it, or the host the client was configured with (a test's). The
+// download goes nowhere else, whatever the answer or a redirect names.
+func (c *Client) ours(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	if api, err := url.Parse(c.cfg.URL); err == nil && u.Host == api.Host && u.Scheme == api.Scheme {
+		return true
+	}
+	return u.Scheme == "https" && (host == "logo.dev" || strings.HasSuffix(host, ".logo.dev"))
+}
+
 // download takes the temporary URL as a PNG at most MaxEdge wide and
 // re-encodes it from the pixels, so nothing but a picture survives.
 func (c *Client) download(ctx context.Context, raw string) ([]byte, error) {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("logo.dev gave no address to download")
+	if err != nil || !c.ours(u) {
+		return nil, errors.New("logo.dev gave no address of its own to download")
 	}
 	q := u.Query()
 	q.Set("size", strconv.Itoa(MaxEdge))
@@ -175,6 +196,12 @@ func (c *Client) download(ctx context.Context, raw string) ([]byte, error) {
 // Encode decodes a picture and re-encodes it as a PNG of at most MaxEdge
 // on its long side.
 func Encode(data []byte) ([]byte, error) {
+	// the size first: a small file can claim a picture that would not fit in memory
+	if conf, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, fmt.Errorf("the logo is not a picture this server reads: %w", err)
+	} else if conf.Width*conf.Height > maxPixels {
+		return nil, errors.New("the logo is larger than this server keeps")
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("the logo is not a picture this server reads: %w", err)

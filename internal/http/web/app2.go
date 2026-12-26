@@ -52,7 +52,7 @@ func (h *Web) back(w http.ResponseWriter, r *http.Request, sc domain.Scope, fall
 			to = ref[i:]
 		}
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: a path under this household's pages
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // problem answers a write that the service refused: a 404 for what is not
@@ -111,7 +111,7 @@ func (h *Web) appCreateHome(w http.ResponseWriter, r *http.Request, sess *auth.S
 	if h.problem(w, r, err, func(msg string) { h.renderHomes(w, r, sess, sc, http.StatusUnprocessableEntity, msg) }) {
 		return
 	}
-	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/home/"+id, http.StatusSeeOther) //nolint:gosec // G710: the home just made
+	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/home/"+id, http.StatusSeeOther)
 }
 
 type homeData struct {
@@ -178,7 +178,7 @@ func (h *Web) homeDone(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 	if h.problem(w, r, err, func(msg string) { h.renderHome(w, r, sess, sc, http.StatusUnprocessableEntity, msg) }) {
 		return
 	}
-	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/home/"+r.PathValue("home"), http.StatusSeeOther) //nolint:gosec // G710: the home's own path, in the scope's household
+	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/home/"+r.PathValue("home"), http.StatusSeeOther)
 }
 
 func (h *Web) appMoveStaple(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -275,7 +275,7 @@ func (h *Web) appPlanTrip(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 	if h.problem(w, r, err, func(msg string) { h.renderTrips(w, r, sess, sc, http.StatusUnprocessableEntity, msg) }) {
 		return
 	}
-	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/trip/"+id, http.StatusSeeOther) //nolint:gosec // G710: the trip just planned
+	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/trip/"+id, http.StatusSeeOther)
 }
 
 type tripData struct {

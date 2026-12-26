@@ -70,8 +70,10 @@ type Change struct {
 	Person   string
 	ListID   string
 	List     string
-	Item     string
-	Cleared  bool
+	// ListOwner is set for a personal list: its changes are for its person only.
+	ListOwner string
+	Item      string
+	Cleared   bool
 }
 
 // Pusher listens on the bus and sends.
@@ -160,6 +162,10 @@ func (p *Pusher) Handle(ctx context.Context, c bus.HouseholdChanged) {
 		since := t.SpokenSeq
 		if since == 0 {
 			since = t.LastSeq
+		}
+		if since == 0 {
+			// a device never pushed before hears about this change, not the household's first
+			since = c.Seq - 1
 		}
 		speak := p.now().UnixMilli()-t.SpokenAt >= SpokenCoalesce.Milliseconds()
 		if speak {
@@ -290,7 +296,7 @@ func Wanted(changes []Change, t Target) []Change {
 	}
 	var out []Change
 	for _, c := range changes {
-		if muted[c.ListID] || (c.Cleared && !t.NotifyClears) {
+		if muted[c.ListID] || (c.Cleared && !t.NotifyClears) || (c.ListOwner != "" && c.ListOwner != t.PersonID) {
 			continue
 		}
 		out = append(out, c)

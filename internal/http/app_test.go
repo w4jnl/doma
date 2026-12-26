@@ -881,3 +881,20 @@ func TestVouchPageOpensTheApp(t *testing.T) {
 		t.Fatalf("vouch page %d lacks %s: %s", res.StatusCode, want, page)
 	}
 }
+
+// A browser signed in by a phone is that phone's: when the phone is removed,
+// the browser is signed out with it.
+func TestABrowserGoesWithTheKeyThatSignedItIn(t *testing.T) {
+	s := newSuite(t)
+	b, _ := signInByPhone(t, s, s.a.member)
+	lists := "/app/h/" + s.a.id + "/lists"
+	if res, _ := b.get(lists); res.StatusCode != http.StatusOK {
+		t.Fatalf("signed in: %d", res.StatusCode)
+	}
+	if err := s.a.owner.Do(context.Background(), http.MethodDelete, "/api/v1/credentials/"+s.a.member.CredentialID, nil, nil); err != nil {
+		t.Fatalf("the owner removes the member's phone: %v", err)
+	}
+	if res, _ := b.get(lists); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/app" {
+		t.Errorf("after the phone was removed: %d to %q, want the sign-in page", res.StatusCode, res.Header.Get("Location"))
+	}
+}

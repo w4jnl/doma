@@ -66,5 +66,9 @@ ORDER BY 1;
 -- name: CountAddedByOthersSince :one
 -- what a device missed while it was away: entries others added after it last spoke to us,
 -- the number on the icon until the app is open and counts for itself
+-- on the household's lists: nobody else adds to a personal one, and its adds are its person's own
 SELECT COUNT(*) FROM events
-WHERE household_id = ? AND kind = 'entry.added' AND person_id != ? AND received_at > ?;
+WHERE events.household_id = ? AND events.kind = 'entry.added' AND events.person_id != ? AND events.received_at > ?
+  AND NOT EXISTS (
+    SELECT 1 FROM lists l
+    WHERE l.household_id = events.household_id AND l.id = json_extract(events.payload, '$.list_id') AND l.owner_person_id IS NOT NULL);

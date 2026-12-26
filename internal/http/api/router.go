@@ -188,8 +188,10 @@ func (a *API) caller(r *http.Request, m Mode, maxBytes int64) (*Caller, error) {
 	}
 	cred, err := a.svc.CredentialForAuth(r.Context(), signed.CredentialID)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, auth.ErrBadSignature
+		// a key this doma does not know, or one that was removed: the one refusal an
+		// app answers by letting go of what it holds
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrUnauthorized) {
+			return nil, auth.ErrRevoked
 		}
 		return nil, err
 	}

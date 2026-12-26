@@ -64,6 +64,13 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		p.Type, p.Title, p.Status, p.Detail = "malformed", "Malformed request", http.StatusBadRequest, br.msg
 	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, auth.ErrBadSignature):
 		p.Type, p.Title, p.Status, p.Detail = "unauthorized", "Not signed in", http.StatusUnauthorized, detail(err)
+		// the type says why, for an app that must not mistake a wrong clock for a removal
+		switch {
+		case errors.Is(err, auth.ErrRevoked):
+			p.Type = "revoked"
+		case errors.Is(err, auth.ErrClock):
+			p.Type = "clock"
+		}
 		w.Header().Set("WWW-Authenticate", `Signature realm="doma"`)
 	case errors.Is(err, domain.ErrForbidden):
 		p.Type, p.Title, p.Status, p.Detail = "forbidden", "Not allowed", http.StatusForbidden, detail(err)
@@ -84,7 +91,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	default:
 		p.Type, p.Title, p.Status = "internal", "Internal error", http.StatusInternalServerError
 		p.Detail = "request " + middleware.GetRequestID(r.Context())
-		log.Error("api error", "err", err, "path", r.URL.Path, "req_id", middleware.GetRequestID(r.Context()))
+		log.Error("api error", "err", err, "path", middleware.LogPath(r.URL.Path), "req_id", middleware.GetRequestID(r.Context()))
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.Status)

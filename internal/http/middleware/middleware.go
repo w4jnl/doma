@@ -173,7 +173,7 @@ func Logger(log *slog.Logger) func(http.Handler) http.Handler {
 				sw.status = http.StatusOK
 			}
 			attrs := []slog.Attr{
-				slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", sw.status),
+				slog.String("method", r.Method), slog.String("path", LogPath(r.URL.Path)), slog.Int("status", sw.status),
 				slog.Int64("dur_ms", time.Since(startAt).Milliseconds()), slog.String("req_id", GetRequestID(r.Context())),
 				slog.String("ip", ClientIP(r)), slog.Int("bytes", sw.bytes),
 			}
@@ -189,13 +189,34 @@ func Logger(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// secretPaths are the routes whose next segment is the whole way in: an
+// invite, a guest link, a browser's sign-in code.
+var secretPaths = []string{"/i/", "/g/", "/app/wait/", "/app/v/"}
+
+// LogPath is a request's path as the log may hold it: the code of an invite,
+// a guest link or a sign-in is left out, the rest of the path stays.
+func LogPath(path string) string {
+	for _, prefix := range secretPaths {
+		rest, ok := strings.CutPrefix(path, prefix)
+		if !ok || rest == "" {
+			continue
+		}
+		after := ""
+		if i := strings.IndexByte(rest, '/'); i >= 0 {
+			after = rest[i:]
+		}
+		return prefix + "-" + after
+	}
+	return path
+}
+
 // Recover turns a panic into a 500 and logs the stack.
 func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Error("panic", "err", rec, "req_id", GetRequestID(r.Context()), "path", r.URL.Path, "stack", string(debug.Stack()))
+					log.Error("panic", "err", rec, "req_id", GetRequestID(r.Context()), "path", LogPath(r.URL.Path), "stack", string(debug.Stack()))
 					http.Error(w, "internal server error", http.StatusInternalServerError)
 				}
 			}()

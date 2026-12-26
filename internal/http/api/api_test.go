@@ -28,6 +28,9 @@ type device struct {
 	cred   string
 	person string
 	now    func() time.Time
+	// tick moves each request a millisecond on: the same request at the same
+	// instant is a replay, and a test's clock stands still
+	tick int
 }
 
 func (d *device) do(method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {
@@ -41,7 +44,8 @@ func (d *device) do(method, path string, body any) (*httptest.ResponseRecorder, 
 		r.Header.Set("Content-Type", "application/json")
 	}
 	if d.signer != nil {
-		if err := auth.SignRequest(r, d.cred, d.signer, raw, d.now()); err != nil {
+		d.tick++
+		if err := auth.SignRequest(r, d.cred, d.signer, raw, d.now().Add(time.Duration(d.tick)*time.Millisecond)); err != nil {
 			d.t.Fatal(err)
 		}
 	}
@@ -118,8 +122,13 @@ func TestInviteAcceptAndMe(t *testing.T) {
 		t.Errorf("unsigned: %d %v", rec.Code, out)
 	}
 	stale := &device{t: t, mux: w.mux, signer: owner.signer, cred: owner.cred, now: func() time.Time { return w.now.Add(-10 * time.Minute) }}
-	if rec, _ := stale.do(http.MethodGet, "/api/v1/me", nil); rec.Code != http.StatusUnauthorized {
-		t.Errorf("stale timestamp: %d", rec.Code)
+	// a wrong clock is told apart from a removed device: an app lets go of nothing over it
+	if rec, out := stale.do(http.MethodGet, "/api/v1/me", nil); rec.Code != http.StatusUnauthorized || out["type"] != "clock" {
+		t.Errorf("stale timestamp: %d %v", rec.Code, out)
+	}
+	unknown := &device{t: t, mux: w.mux, signer: owner.signer, cred: domain.NewID(), now: owner.now}
+	if rec, out := unknown.do(http.MethodGet, "/api/v1/me", nil); rec.Code != http.StatusUnauthorized || out["type"] != "revoked" {
+		t.Errorf("a key this doma does not know: %d %v", rec.Code, out)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	_ = auth.SignRequest(r, owner.cred, owner.signer, nil, w.now)
@@ -128,8 +137,8 @@ func TestInviteAcceptAndMe(t *testing.T) {
 	r2 := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	r2.Header = r.Header.Clone()
 	w.mux.ServeHTTP(rec2, r2)
-	if rec1.Code != http.StatusOK || rec2.Code != http.StatusUnauthorized {
-		t.Errorf("replay: %d then %d", rec1.Code, rec2.Code)
+	if rec1.Code != http.StatusOK || rec2.Code != http.StatusUnauthorized || !strings.Contains(rec2.Body.String(), `"type":"unauthorized"`) {
+		t.Errorf("replay: %d then %d %s", rec1.Code, rec2.Code, rec2.Body.String())
 	}
 	// a second accept of the same invite is a 409; a bad token a 404; garbage a 400
 	inv, _ := w.svc.CreateInvite(ctx, domain.Scope{HouseholdID: h.ID, PersonID: owner.person, Role: domain.RoleOwner}, domain.RoleMember)
@@ -259,8 +268,8 @@ func TestMembersRolesAndBoundaries(t *testing.T) {
 	if rec, _ := owner.do(http.MethodDelete, "/api/v1/credentials/"+member.cred, nil); rec.Code != http.StatusNoContent {
 		t.Errorf("owner revoking a member's device: %d", rec.Code)
 	}
-	if rec, _ := member.do(http.MethodGet, "/api/v1/me", nil); rec.Code != http.StatusUnauthorized {
-		t.Errorf("revoked device: %d", rec.Code)
+	if rec, out := member.do(http.MethodGet, "/api/v1/me", nil); rec.Code != http.StatusUnauthorized || out["type"] != "revoked" {
+		t.Errorf("revoked device: %d %v", rec.Code, out)
 	}
 	// remove: the owner removes the other owner, the removed person gets 404 after
 	if rec, _ := owner.do(http.MethodDelete, base+"/members/"+member.person, nil); rec.Code != http.StatusNoContent {

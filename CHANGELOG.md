@@ -6,6 +6,31 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **A list of your own is said to nobody else.** A push told the other members what someone
+  added to a personal list, and the number on the icon counted it; the web client offered other
+  people's personal items while typing. All three now leave them out.
+- **A wrong clock no longer looks like a removed phone.** The server says why it refuses a
+  request (removed, clock, or something else), so the app can keep its data when only the time
+  is off. The app's side comes with the next app version.
+- **The invite page's Open in doma names its doma**, so the button works on a phone that has
+  never joined one.
+- **A browser is signed out with the phone or passkey that signed it in.** Removing a lost phone
+  now also ends the browsers it vouched for.
+- **Codes stay out of the log.** The request log no longer holds the code of an invite, a guest
+  link or a browser's sign-in.
+- **Pages and guest links write what phones may.** Everything the web client, the guest view and
+  the server's own jobs put in the log is checked against the event schema; ids that arrive in
+  an address are looked up first; a guest link writes at most sixty times a minute; a guest no
+  longer sees who struck a row.
+- **Back up now fails when it fails.** A picture that could not be read used to be left out of
+  the zip without a word; the backup now stops, says so and leaves no half file. The release
+  script stops when a check fails.
+- **Smaller.** A page's change made right after a phone's is the later one; the admin's
+  one-time code works once; a pending device invite goes when one of the person's devices is
+  removed; the export no longer trips over a short list id; the first notification to a new
+  device is about now, not the household's first day; logos are fetched from logo.dev's own
+  addresses only.
+
 - **The log is kept whole.** The nightly job no longer deletes events older than a year: the
   server rebuilds a list's rows and the catalog from them, and a purchase whose events were
   gone disappeared the next time its item was added. `retention.events_days` is still read and

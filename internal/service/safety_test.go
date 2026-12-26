@@ -1,12 +1,15 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/w4jnl/doma/internal/domain"
+	"github.com/w4jnl/doma/internal/push"
 )
 
 // What the review of 2026-12-26 found at the seams of the log and the fold:
@@ -201,5 +204,107 @@ func TestARefusedEventLeavesNoTrace(t *testing.T) {
 	_ = svc.DB().Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM items WHERE household_id = ? AND id = ?", h.ID, item).Scan(&n)
 	if n != 1 {
 		t.Errorf("melk is not in the catalog")
+	}
+}
+
+// What a person adds to a list of their own is said to nobody else: not in
+// a push's words, not in the number on the icon, not in what is typed ahead.
+func TestAPersonalListIsSaidToNobodyElse(t *testing.T) {
+	svc, h, a, b := newSyncWorld(t)
+	ctx := context.Background()
+	first := sync1(t, svc, h, a)
+	shared := payloadField(first.Events[0].Payload, "list_id")
+	personal, secret, plain := domain.NewID(), domain.NewID(), domain.NewID()
+	res := sync1(t, svc, h, a,
+		a.event("list.created", map[string]any{"list_id": personal, "name": "Private", "owner_person_id": a.person}),
+		a.event("item.named", map[string]any{"item_id": secret, "name": "surprise for Sam"}),
+		a.event("entry.added", map[string]any{"list_id": personal, "item_id": secret}),
+		a.event("item.named", map[string]any{"item_id": plain, "name": "melk"}),
+		a.event("entry.added", map[string]any{"list_id": shared, "item_id": plain}),
+	)
+	if len(res.Rejected) != 0 {
+		t.Fatalf("%v", res.Rejected)
+	}
+	reg := push.ServiceRegistry{Svc: svc}
+	changes, err := reg.Changes(ctx, h.ID, 0, res.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := push.Compose(push.Wanted(changes, push.Target{PersonID: b.person}), b.person)
+	if strings.Contains(body, "surprise") || !strings.Contains(body, "melk") {
+		t.Errorf("Sam's phone is told %q", body)
+	}
+	_, own, _ := push.Compose(push.Wanted(changes, push.Target{PersonID: a.person}), "someone else")
+	if !strings.Contains(own, "surprise") {
+		t.Errorf("the list's own person is told %q", own)
+	}
+	if n, err := svc.AddedByOthersSince(ctx, h.ID, b.person, 0); err != nil || n != 1 {
+		t.Errorf("Sam's badge counts %d, want the one shared add (%v)", n, err)
+	}
+}
+
+// The export writes a list's file whatever its id looks like, and a device
+// invite does not outlive the removal of one of its person's devices.
+func TestExportNamesAndDeviceInvites(t *testing.T) {
+	svc, h, a, _ := newSyncWorld(t)
+	ctx := context.Background()
+	sync1(t, svc, h, a)
+	if res := sync1(t, svc, h, a, a.event("list.created", map[string]any{"list_id": "ab", "name": "Kort"})); len(res.Accepted) != 1 {
+		t.Fatalf("a list with a short id: %v", res.Rejected)
+	}
+	var buf bytes.Buffer
+	if err := svc.Export(ctx, domain.Scope{HouseholdID: h.ID, PersonID: a.person, Role: domain.RoleOwner}, &buf); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	inv, err := svc.CreateDeviceInvite(ctx, domain.Scope{HouseholdID: h.ID, PersonID: a.person, Role: domain.RoleOwner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RevokeCredential(ctx, a.person, a.cred); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.InviteByToken(ctx, inv.Token); err == nil {
+		t.Error("the device invite still opens after its person's device was removed")
+	}
+}
+
+// What a page writes is held to the same bounds as what a phone sends, and
+// names nothing that is not the household's.
+func TestPagesWriteWhatPhonesMay(t *testing.T) {
+	svc, h, a, b := newSyncWorld(t)
+	ctx := context.Background()
+	first := sync1(t, svc, h, a)
+	shared := payloadField(first.Events[0].Payload, "list_id")
+	owner := domain.Scope{HouseholdID: h.ID, PersonID: a.person, Role: domain.RoleOwner}
+	member := domain.Scope{HouseholdID: h.ID, PersonID: b.person, Role: domain.RoleMember}
+	var ve domain.ErrValidation
+	if err := svc.WebAdd(ctx, owner, a.cred, shared, "melk ("+strings.Repeat("x", 600)+")"); !errors.As(err, &ve) {
+		t.Errorf("a note of 600 characters: %v, want a validation error", err)
+	}
+	var home string
+	if err := svc.DB().Reader.QueryRowContext(ctx, "SELECT id FROM homes WHERE household_id = ?", h.ID).Scan(&home); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.WebSetFlag(ctx, owner, a.cred, home, "nothing-of-ours", "out"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("a flag for an item nobody made: %v, want not found", err)
+	}
+	if err := svc.WebCancelTrip(ctx, owner, a.cred, "no-such-trip"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("cancelling a trip nobody planned: %v, want not found", err)
+	}
+	// what Jaro keeps on a list of his own is not offered to Sam as he types
+	personal, secret := domain.NewID(), domain.NewID()
+	sync1(t, svc, h, a,
+		a.event("list.created", map[string]any{"list_id": personal, "name": "Private", "owner_person_id": a.person}),
+		a.event("item.named", map[string]any{"item_id": secret, "name": "surprise"}),
+		a.event("entry.added", map[string]any{"list_id": personal, "item_id": secret}),
+	)
+	if got, _, err := svc.WebSuggest(ctx, member, shared, "sur"); err != nil || len(got) != 0 {
+		t.Errorf("Sam is offered %v (%v)", got, err)
+	}
+	if got, _, err := svc.WebSuggest(ctx, owner, personal, "sur"); err != nil || len(got) != 1 {
+		t.Errorf("Jaro is offered %v on his own list (%v)", got, err)
+	}
+	if _, err := svc.WebPlanTrip(ctx, owner, a.cred, home, home, 0, personal); err == nil {
+		t.Error("a trip from a home to itself was planned")
 	}
 }
