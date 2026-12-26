@@ -13,6 +13,9 @@ struct ListSummary: Identifiable, Hashable, Sendable {
     var colour: String
     /// Things to do rather than to buy: done instead of got, no homes, no purchases.
     var isTasks: Bool = false
+    /// A row here may say which home it is for. Not on a tasks list, and not on a person's own:
+    /// its rows reach nobody else, so a clear there would move a home's flag on one phone only.
+    var takesHome: Bool { !isTasks && !isPersonal }
 }
 
 /// An open entry, light, for counting what is unseen: the stamp is the column's string, which

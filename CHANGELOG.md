@@ -6,6 +6,11 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **A list of your own no longer offers a home.** Editing a row on a *Just me* list on the
+  phone showed the Home button, but such a row is never sent to the rest of the family, so
+  clearing it marked the item as there on your phone and not on theirs. The button is now on
+  the family's lists only.
+
 - **All items shows only what you have met.** A name someone typed on a list of their own, and
   nowhere else, no longer appears in All items for the rest of the family, on the phone or in
   the browser. It appears once it is on a list you can see or kept at a home. The name is

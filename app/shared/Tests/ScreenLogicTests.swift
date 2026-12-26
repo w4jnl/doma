@@ -99,6 +99,7 @@ final class ScreenLogicTests: XCTestCase {
         let all = try lists(s)
         XCTAssertEqual(all.map(\.name), ["Shopping", "Hut", "Weekend"], "shared first, the default list first of those, then mine")
         XCTAssertEqual(all.first { $0.id == mine }?.isPersonal, true)
+        XCTAssertEqual(all.map(\.takesHome), [true, true, false], "a row says its home on the family's lists only")
         XCTAssertEqual(all.map(\.colour), ["", "list-2", "list-4"], "the default list has no colour of its own")
         try ListActions.renameList(mine, to: "Weekend away", colour: "list-4", in: s)
         XCTAssertEqual(try lists(s).first { $0.id == mine }.map { ($0.name, $0.colour) }?.0, "Weekend away")
