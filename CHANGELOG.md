@@ -6,6 +6,11 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **After a restore, phones hear again.** A phone that had synced past the backup held a
+  cursor ahead of the restored log and silently missed what followed. The server now says
+  where its log ends and starts such a phone there. The app's part, sending again what it
+  wrote after the backup, comes with the next app version.
+
 - **One way to write from a page.** The web client and the guest view appended events in
   eight hand-written copies of the same steps; they now share one, with one strike and one
   clear between them. Nothing a person sees changes.

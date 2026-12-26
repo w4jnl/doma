@@ -308,3 +308,28 @@ func TestPagesWriteWhatPhonesMay(t *testing.T) {
 		t.Error("a trip from a home to itself was planned")
 	}
 }
+
+// A phone whose cursor is ahead of the log (the doma came back from a backup
+// the phone outran) is told where the log ends and hears what follows.
+func TestACursorAheadOfTheLogStartsAgainAtItsEnd(t *testing.T) {
+	svc, h, a, b := newSyncWorld(t)
+	first := sync1(t, svc, h, a)
+	head := first.Head
+	if head == 0 || first.Next != head {
+		t.Fatalf("head %d next %d", head, first.Next)
+	}
+	b.since = head + 800 // what b had seen before the restore
+	res := sync1(t, svc, h, b)
+	if res.Head != head || res.Next != head || len(res.Events) != 0 {
+		t.Fatalf("a cursor ahead: head %d next %d events %d", res.Head, res.Next, len(res.Events))
+	}
+	listID := payloadField(first.Events[0].Payload, "list_id")
+	item := domain.NewID()
+	sync1(t, svc, h, a,
+		a.event("item.named", map[string]any{"item_id": item, "name": "melk"}),
+		a.event("entry.added", map[string]any{"list_id": listID, "item_id": item}),
+	)
+	if res := sync1(t, svc, h, b); len(res.Events) != 2 {
+		t.Errorf("after the restore b hears %d events, want the two that followed", len(res.Events))
+	}
+}
