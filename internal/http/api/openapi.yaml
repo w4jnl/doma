@@ -28,7 +28,9 @@ paths:
         Body {"households": [{"id", "since", "events": [outbox]}]}. Each
         household answers with accepted ids, rejected ids with reasons (the
         client drops them), the events after since in seq order (at most
-        sync.max_events_per_response, loop while next advances), next, and
+        sync.max_events_per_response, loop while next advances), next, head
+        (the last seq of the household's log; when since is above it, next
+        is head and the device sends again what it wrote after it), and
         a snapshot URL when since is too far behind to replay. A household
         the device's person is not in makes the whole request a 404.
       responses:

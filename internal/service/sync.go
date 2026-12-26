@@ -57,6 +57,11 @@ type SyncHouseholdResult struct {
 	Rejected []Rejected  `json:"rejected"`
 	Events   []SyncEvent `json:"events"`
 	Next     int64       `json:"next"`
+	// Head is the last seq of the household's log. A device whose cursor is
+	// above it holds a log this doma no longer has (it was restored from a
+	// backup): next is then head, and the device sends again what it wrote
+	// after it.
+	Head int64 `json:"head"`
 	// Snapshot is a URL when the cursor is too far behind to replay.
 	Snapshot *string `json:"snapshot"`
 }
@@ -318,14 +323,25 @@ func (s *Service) syncHousehold(ctx context.Context, v *events.Validator, person
 				}
 			}
 		}
+		head, err := q.LastSeq(ctx, hh.ID)
+		if err != nil {
+			return err
+		}
+		res.Head = head
+		since := hh.Since
+		if since > head {
+			// a cursor ahead of the log: this doma came back from a backup the device
+			// outran. It starts again at the log's end, so what follows reaches it.
+			since, res.Next = head, head
+		}
 		// the cursor: a snapshot when too far behind, otherwise the events after it
-		if snap, err := q.NewestSnapshot(ctx, hh.ID); err == nil && snap.Seq-hh.Since > int64(s.cfg.ReplayLimit) {
+		if snap, err := q.NewestSnapshot(ctx, hh.ID); err == nil && snap.Seq-since > int64(s.cfg.ReplayLimit) {
 			url := s.cfg.BaseURL + "/sync/v1/snapshot/" + hh.ID + "/" + strconv.FormatInt(snap.Seq, 10)
 			res.Snapshot = &url
 			res.Next = snap.Seq
 			return nil
 		}
-		rows, err := q.EventsSince(ctx, db.EventsSinceParams{HouseholdID: hh.ID, Seq: hh.Since, Limit: int64(s.cfg.MaxEventsPerSync)})
+		rows, err := q.EventsSince(ctx, db.EventsSinceParams{HouseholdID: hh.ID, Seq: since, Limit: int64(s.cfg.MaxEventsPerSync)})
 		if err != nil {
 			return err
 		}
