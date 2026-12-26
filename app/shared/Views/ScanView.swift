@@ -93,7 +93,7 @@ struct ScanView: View {
                     Text("Sign in the browser")
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
             .controlSize(.large)
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("vouch-confirm")
@@ -125,18 +125,20 @@ struct ScanView: View {
     private var scan: some View {
         // a link that opened doma is the code already: no camera beside it
         if QRScanner.isAvailable, !pasting, opened == nil {
-            QRScanner { code in
-                guard scanned == nil else { return }
-                if let last = lastCode, last.text == code, Date().timeIntervalSince(last.at) < 5 { return }
-                lastCode = (code, Date())
-                scanned = code
-                accept(code)
+            CameraGate {
+                QRScanner { code in
+                    guard scanned == nil else { return }
+                    if let last = lastCode, last.text == code, Date().timeIntervalSince(last.at) < 5 { return }
+                    lastCode = (code, Date())
+                    scanned = code
+                    accept(code)
+                }
+                .frame(maxWidth: 480, maxHeight: 480)
+                .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
+                .overlay(RoundedRectangle(cornerRadius: Tokens.radiusMD).strokeBorder(Tokens.line))
+                .accessibilityLabel(Text("Camera"))
             }
-            .frame(maxWidth: 480, maxHeight: 480)
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.radiusMD))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.radiusMD).strokeBorder(Tokens.line))
             .padding(.horizontal, Tokens.space4)
-            .accessibilityLabel(Text("Camera"))
         }
         if vouched {
             HelpLine(text: "The browser is signed in. Go back to it.")
@@ -177,7 +179,7 @@ struct ScanView: View {
                         Text("Join")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .controlSize(.large)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("join")
@@ -253,6 +255,8 @@ struct ScanView: View {
             do {
                 try await session.accept(text, displayName: name.trimmingCharacters(in: .whitespaces))
                 if asSheet { dismiss() }
+                // the one moment doma asks to show the family's adds: right after joining
+                await PushDelegate.ask()
             } catch {
                 problem = error.localizedDescription
                 scanned = nil

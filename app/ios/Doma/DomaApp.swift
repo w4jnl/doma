@@ -35,7 +35,7 @@ struct DomaApp: App {
                 // try again now that the person is here
                 if session.storeProblem != nil { session = Session.live() }
                 if session.hasHousehold {
-                    PushDelegate.enable()
+                    PushDelegate.register()
                     Task {
                         await session.syncer.sync()
                         await session.refreshMemberships()

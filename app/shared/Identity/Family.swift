@@ -142,6 +142,11 @@ final class FamilyModel {
         }
     }
 
+    /// Before a change from Settings: what is said after it is about that change.
+    func clearProblem() {
+        problem = nil
+    }
+
     func invite(role: String) async -> Invite? {
         guard let client = session.client, let base else { return nil }
         struct Body: Encodable { var role: String }

@@ -107,11 +107,21 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return .newData
     }
 
-    /// Registers for pushes and asks, once, to show the family's adds and clears and the
-    /// badge; the system remembers the answer, and Settings says where to change it.
-    @MainActor static func enable() {
+    /// Registers for pushes, which asks the person nothing: a silent push is only a hint to
+    /// fetch, and reaches the app whatever they answered about showing notifications.
+    @MainActor static func register() {
         UIApplication.shared.registerForRemoteNotifications()
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// Asks to show the family's adds and clears and the badge, and waits for the answer. The
+    /// system asks once and remembers; doma asks right after a join and from its Settings row,
+    /// never by itself on a return to the app.
+    @MainActor @discardableResult
+    static func ask() async -> UNAuthorizationStatus {
+        guard !UITestHooks.testing else { return await notificationsAllowed() }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        register()
+        return await notificationsAllowed()
     }
 
     /// Whether the person lets the family's changes show as notifications.

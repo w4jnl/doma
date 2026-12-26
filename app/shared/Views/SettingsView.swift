@@ -8,8 +8,16 @@ struct SettingsView: View {
     var model: FamilyModel?
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @State private var staleness: Double = 14
     @State private var waiting: Live<Int>?
+    @Environment(\.scenePhase) private var scenePhase
+    /// The section whose last change the family's doma refused, so its word shows there.
+    @State private var failed: Part?
+    /// Why the lock could not be switched on.
+    @State private var lockProblem: String?
+    /// What this phone unlocks with, for the switch's words.
+    @State private var lockKind = LockKind.current
+
+    private enum Part { case notifications, flags, devices }
 
     /// The household in front's doma, as the syncer last found it.
     private var status: Syncer.ServerStatus {
@@ -54,11 +62,8 @@ struct SettingsView: View {
                             .foregroundStyle(Tokens.accent)
                     case .notDetermined:
                         Button("Allow") {
-                            PushDelegate.enable()
-                            Task {
-                                try? await Task.sleep(for: .seconds(1))
-                                notifications = await PushDelegate.notificationsAllowed()
-                            }
+                            // the system asks; the row shows the answer when it is given
+                            Task { notifications = await PushDelegate.ask() }
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Tokens.accent)
@@ -74,7 +79,7 @@ struct SettingsView: View {
                             set: { on in
                                 var muted = Set(me.mutedLists)
                                 if on { muted.remove(l.id) } else { muted.insert(l.id) }
-                                Task { await m.setNotify(device: me.id, muted: Array(muted).sorted(), clears: me.notifyClears) }
+                                change(.notifications, m) { await m.setNotify(device: me.id, muted: Array(muted).sorted(), clears: me.notifyClears) }
                             })) {
                             HStack(spacing: Tokens.space3) {
                                 ListDot(colour: l.colour)
@@ -86,7 +91,7 @@ struct SettingsView: View {
                     }
                     Toggle(isOn: Binding(
                         get: { me.notifyClears },
-                        set: { on in Task { await m.setNotify(device: me.id, muted: me.mutedLists, clears: on) } })) {
+                        set: { on in change(.notifications, m) { await m.setNotify(device: me.id, muted: me.mutedLists, clears: on) } })) {
                         Text("When a list is cleared")
                     }
                     .tint(Tokens.accent)
@@ -94,9 +99,12 @@ struct SettingsView: View {
             } header: {
                 SectionHeader("Notifications")
             } footer: {
-                Text("A word when someone else adds to a list or clears it, at most every two minutes. Never for what you did yourself.")
-                    .font(.footnote)
-                    .foregroundStyle(Tokens.inkMuted)
+                VStack(alignment: .leading, spacing: Tokens.space1) {
+                    Text("A word when someone else adds to a list or clears it, at most every two minutes. Never for what you did yourself.")
+                        .font(.footnote)
+                        .foregroundStyle(Tokens.inkMuted)
+                    ProblemLine(text: problem(.notifications))
+                }
             }
             .listRowBackground(FamilyView.rowGround)
             .listRowSeparatorTint(Tokens.line)
@@ -118,8 +126,8 @@ struct SettingsView: View {
             .listRowBackground(FamilyView.rowGround)
             .listRowSeparatorTint(Tokens.line)
             Section {
-                Toggle(isOn: $lockWithBiometrics) {
-                    Text("Lock with Face ID")
+                Toggle(isOn: Binding(get: { lockWithBiometrics }, set: setLock)) {
+                    Text((lockKind ?? .passcode).title)
                 }
                 .tint(Tokens.accent)
                 if lockWithBiometrics {
@@ -134,29 +142,39 @@ struct SettingsView: View {
             } header: {
                 SectionHeader("Privacy")
             } footer: {
-                Text("Face ID, or the passcode, when you come back to doma after that long away.")
-                    .font(.footnote)
-                    .foregroundStyle(Tokens.inkMuted)
+                VStack(alignment: .leading, spacing: Tokens.space1) {
+                    Text((lockKind ?? .passcode).footer)
+                        .font(.footnote)
+                        .foregroundStyle(Tokens.inkMuted)
+                    ProblemLine(text: lockProblem)
+                }
             }
             .listRowBackground(FamilyView.rowGround)
             .listRowSeparatorTint(Tokens.line)
             if Self.homesArrived, isOwner, !(homes?.value ?? []).isEmpty {
                 Section {
-                    Stepper(value: $staleness, in: 14...365, step: 1) {
-                        LabeledContent("Ask again after") {
-                            Text("\(Int(staleness)) days")
-                                .font(Tokens.mono(.body))
+                    // six choices; a value set elsewhere that is none of them is shown as it is.
+                    // The household is written only when the person picks, never on opening
+                    Picker("Ask again after", selection: Binding(get: { staleness }, set: { days in
+                        guard days != staleness, let m = model else { return }
+                        change(.flags, m) { await m.setStaleness(days: Int64(days)) }
+                    })) {
+                        ForEach(Self.stalenessChoices(with: staleness), id: \.self) { days in
+                            Self.stalenessTitle(days).tag(days)
                         }
                     }
-                    .onChange(of: staleness) { _, v in
-                        Task { await model?.setStaleness(days: Int64(v)) }
-                    }
+                    .pickerStyle(.menu)
+                    .tint(Tokens.inkMuted)
+                    .accessibilityIdentifier("staleness")
                 } header: {
                     SectionHeader("Flags")
                 } footer: {
-                    Text("A flag older than this shows as unknown, and the home screen asks whether it is still there.")
-                        .font(.footnote)
-                        .foregroundStyle(Tokens.inkMuted)
+                    VStack(alignment: .leading, spacing: Tokens.space1) {
+                        Text("A flag older than this shows as unknown, and the home screen asks whether it is still there.")
+                            .font(.footnote)
+                            .foregroundStyle(Tokens.inkMuted)
+                        ProblemLine(text: problem(.flags))
+                    }
                 }
                 .listRowBackground(FamilyView.rowGround)
                 .listRowSeparatorTint(Tokens.line)
@@ -179,7 +197,7 @@ struct SettingsView: View {
                             Spacer()
                             if d.id != session.context?.credentialID {
                                 ArmedButton(title: "Revoke", armedTitle: "Really revoke?") {
-                                    Task { await m.revoke(device: d.id) }
+                                    change(.devices, m) { await m.revoke(device: d.id) }
                                 }
                             } else {
                                 Image(systemName: "checkmark")
@@ -192,7 +210,7 @@ struct SettingsView: View {
                     Button {
                         guard !makingDevice else { return }
                         makingDevice = true
-                        Task {
+                        change(.devices, m) {
                             deviceInvite = await m.deviceInvite()
                             makingDevice = false
                         }
@@ -206,9 +224,12 @@ struct SettingsView: View {
                 } header: {
                     SectionHeader("Your devices")
                 } footer: {
-                    Text("Show the code to your new phone; it joins as you.")
-                        .font(.footnote)
-                        .foregroundStyle(Tokens.inkMuted)
+                    VStack(alignment: .leading, spacing: Tokens.space1) {
+                        Text("Show the code to your new phone; it joins as you.")
+                            .font(.footnote)
+                            .foregroundStyle(Tokens.inkMuted)
+                        ProblemLine(text: problem(.devices))
+                    }
                 }
                 .listRowBackground(FamilyView.rowGround)
                 .listRowSeparatorTint(Tokens.line)
@@ -273,12 +294,13 @@ struct SettingsView: View {
         .navigationDestination(item: $deviceInvite) { inv in
             InviteSheet(invite: inv)
         }
-        .onChange(of: session.current?.stalenessDays) { _, v in
-            // the refresh from doma may land while this screen is open
-            staleness = Double(v ?? Int64(Staleness.defaultDays))
-        }
         .onAppear {
-            staleness = Double(session.current?.stalenessDays ?? Int64(Staleness.defaultDays))
+            Task { notifications = await PushDelegate.notificationsAllowed() }
+        }
+        // back from the system's Settings: what was allowed there shows here
+        .onChange(of: scenePhase) { _, now in
+            guard now == .active else { return }
+            lockKind = LockKind.current
             Task { notifications = await PushDelegate.notificationsAllowed() }
         }
         .task(id: session.context?.serverID) {
@@ -297,8 +319,56 @@ struct SettingsView: View {
 extension SettingsView {
     /// The system's page for this app, where notifications are turned on or off.
     func openSystemSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
+        SystemSettings.open()
+    }
+
+    /// The household's staleness in days, as the family's doma last said it.
+    var staleness: Int {
+        Int(session.current?.stalenessDays ?? Int64(Staleness.defaultDays))
+    }
+
+    /// What "Ask again after" offers, in days: two weeks to a year.
+    static let stalenessDays = [14, 30, 60, 90, 180, 365]
+
+    /// The six, with the household's own value among them when it is none of them.
+    static func stalenessChoices(with current: Int) -> [Int] {
+        stalenessDays.contains(current) ? stalenessDays : (stalenessDays + [current]).sorted()
+    }
+
+    static func stalenessTitle(_ days: Int) -> Text {
+        switch days {
+        case 14: Text("2 weeks")
+        case 30: Text("1 month")
+        case 60: Text("2 months")
+        case 90: Text("3 months")
+        case 180: Text("6 months")
+        case 365: Text("A year")
+        default: Text("\(days) days")
         }
+    }
+
+    /// One change sent to the family's doma from a section; when it is refused, that section
+    /// says why.
+    private func change(_ part: Part, _ m: FamilyModel, _ work: @escaping @MainActor () async -> Void) {
+        Task {
+            m.clearProblem()
+            await work()
+            failed = m.problem == nil ? nil : part
+        }
+    }
+
+    private func problem(_ part: Part) -> String? {
+        failed == part ? model?.problem : nil
+    }
+
+    /// The lock goes on only when the phone has something to unlock with: without a passcode
+    /// it would lock the person out of doma.
+    private func setLock(_ on: Bool) {
+        lockProblem = nil
+        if on, LockKind.current == nil {
+            lockProblem = String(localized: "Set a passcode on this phone first. doma unlocks with it.")
+            return
+        }
+        lockWithBiometrics = on
     }
 }
