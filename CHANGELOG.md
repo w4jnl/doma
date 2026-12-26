@@ -128,6 +128,42 @@ updates this file first. Dates are the tag dates.
   that had seen more than the restored doma holds notices it, sends its own later changes again,
   and takes everything the restored doma has from the start, so nothing written on the phone is
   lost.
+- **Buttons and swipes can be read in the dark.** The main buttons (Join, Sign in the browser,
+  Share the invite, Unlock) wrote white on the dark theme's light accent; they now carry the
+  dark label made for it. The actions behind a swipe sit on deeper colours in the dark, so their
+  white words stand out.
+- **"Still there?" is answered with words.** A staple nobody has answered for shows have, low
+  and out as glyph and word, each a full thumb high, under the name when the row is narrow. A
+  flag's menu, the month arrows in History, Accept and Keep, Add to list and the keyboard-down
+  button are a thumb high as well.
+- **What cannot be taken back asks once more.** Share with the family on a list or a card, Merge
+  into and Retire from a match's long-press, and Arrived on a trip now arm in place and act on
+  the second tap, as Remove and Clear do.
+- **A refused camera is said.** Where doma may not use the camera, Scan, Add a card and Take
+  photos show one line and a button to the phone's Settings in place of a black box. Take photos
+  moves to the next spot only when a picture was taken, and says so when none was.
+- **The trip screen.** Arrived sits on its own ground, so rows no longer show through it. What
+  you ticked as packed is kept when you leave the screen or doma, until the trip arrives or is
+  cancelled. A trip with nothing to bring can be marked arrived. Cancel is also in a More menu
+  on the trip, and Edit, Share and Remove in one on a card.
+- **The lock covers doma as soon as it is not in front.** The app switcher shows the mark, not
+  your lists, and nothing flashes on the way back. The switch and the button name what the phone
+  has: Face ID, Touch ID or the passcode. On a phone with no passcode the lock cannot be
+  switched on, and says why.
+- **doma asks about notifications once, when you join.** It no longer asks at some later return
+  to the app; the Notifications row in Settings asks too, and shows the answer as soon as it is
+  given.
+- **Settings says what went wrong where it went wrong,** and "Ask again after" is a choice of
+  two weeks to a year in place of a stepper, written only when you pick.
+- **No more blank screens.** After joining, the Lists tab says the family's lists are being
+  fetched; Family says it is asking; All items says when a search finds nothing.
+- **Leaving doma from a card gives the phone its brightness back.**
+- **VoiceOver and larger text.** A strike and a put-back are announced; entries and staples can
+  be moved up and down without a drag; chips and the mic's language code grow with the text
+  size. The plus in the add bar is a button: it adds what is typed, or calls the keyboard up.
+- **Slovak and Dutch read better.** Slovak addresses you as ty throughout, leaves doma
+  undeclined and counts one, two to four and five differently; a few phrases the app showed in
+  English are translated.
 
 ## 0.9.0 (2026-11-16)
 
