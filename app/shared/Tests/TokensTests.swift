@@ -32,6 +32,31 @@ final class TokensTests: XCTestCase {
         XCTAssertEqual(Set(Tokens.colors.keys), seen, "Tokens.colors has names tokens.json does not")
     }
 
+    /// What is written on a colour can be read on it: the primary button's label on the accent,
+    /// and white, which the system writes on a swipe's action, on each swipe colour; 4.5:1 in
+    /// both appearances.
+    func testLabelsCanBeReadOnTheirGrounds() throws {
+        func luminance(_ hex: UInt32) -> Double {
+            func channel(_ v: UInt32) -> Double {
+                let c = Double(v & 0xFF) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(hex >> 16) + 0.7152 * channel(hex >> 8) + 0.0722 * channel(hex)
+        }
+        func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+            let la = luminance(a), lb = luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+        let accent = try XCTUnwrap(Tokens.colors["accent"]), onAccent = try XCTUnwrap(Tokens.colors["on-accent"])
+        XCTAssertGreaterThanOrEqual(contrast(accent.dark, onAccent.dark), 4.5, "primary button, dark")
+        XCTAssertGreaterThanOrEqual(contrast(accent.light, onAccent.light), 4.5, "primary button, light")
+        XCTAssertLessThan(contrast(accent.dark, 0xFFFFFF), 3, "which is why white on the dark accent is not used")
+        for t in SwipeTint.tokens {
+            XCTAssertGreaterThanOrEqual(contrast(try XCTUnwrap(Tokens.colors[t.dark]).dark, 0xFFFFFF), 4.5, "\(t.dark), dark")
+            XCTAssertGreaterThanOrEqual(contrast(try XCTUnwrap(Tokens.colors[t.light]).light, 0xFFFFFF), 4.5, "\(t.light), light")
+        }
+    }
+
     func testSizesMatch() throws {
         let size = try XCTUnwrap(tokens()["size"] as? [String: Any])
         let list = try XCTUnwrap(size["tokens"] as? [[String: Any]])
