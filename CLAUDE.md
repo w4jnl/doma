@@ -71,7 +71,7 @@ github.com/w4jnl/nt; vink is the structural baseline for the server and nt for t
   shared: `trip.planned` and `trip.cancelled` in the fold (last-writer-wins plan, earliest cancel),
   `trips` with `list_id`, `updated_hlc`, nullable `arrived_at` and `cancelled_at`.
   Phase 3: History and Not needed in the apps, tasks lists (`lists.kind`), and the member web
-  client under `internal/http/web/app.go` and `app2.go` (sign-in by the phone's vouch or a passkey;
+  client under `internal/http/web/app*.go`, one file a topic (sign-in by the phone's vouch or a passkey;
   Lists, List, Homes, Home, Trip, Family) over `internal/service/web.go` and `webhome.go`, with
   the vouch route on the API and Scan reading a browser's code; vision proposals: `internal/vision`
   (an OpenAI-compatible client and an Anthropic one, chosen by `vision.provider`, and a worker behind `vision.enabled`), `flag.proposed` and
@@ -96,7 +96,7 @@ github.com/w4jnl/nt; vink is the structural baseline for the server and nt for t
   pages (`templates/layout.html`, `_side.html`), `/` opens `/app`; a list with matches, Edit,
   Recent and live changes over `/app/h/{household}/events` (`bus.Watch`, `static/doma.js`);
   `internal/service/webmanage.go` (lists, homes, spots, sections) and `webhistory.go` (History,
-  All items, tidying) with `app3.go`; pages in English, Dutch and Slovak by the browser's
+  All items, tidying) with `app_history.go`; pages in English, Dutch and Slovak by the browser's
   `Accept-Language` (`lang.go`, `words.go`, every template phrase through `t`).
   Check `git log` and `ls` before assuming otherwise.
 - The fold's one design choice beyond the spec: it is order-independent, not only deterministic

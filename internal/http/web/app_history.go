@@ -12,7 +12,7 @@ import (
 // History and All items: what the family bought, a month at a time, and the
 // catalog where it tidies its items, as the phone has them.
 
-func (h *Web) mountApp3(mux *http.ServeMux) {
+func (h *Web) mountHistory(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/h/{household}/history", h.inHousehold(h.appHistory))
 	mux.HandleFunc("GET /app/h/{household}/items", h.inHousehold(h.appItems))
 	mux.HandleFunc("POST /app/h/{household}/items/{item}/rename", h.inHousehold(h.appRenameItem))
