@@ -62,8 +62,19 @@ extension Queries {
     /// rows stay for the export and come back with it. Needs the i and o joins.
     static let notRetired = "(CASE WHEN o.id IS NULL THEN i.archived_at ELSE o.archived_at END) IS NULL"
 
-    /// Every item the family has that is not retired or merged away, by name: the ones never
-    /// bought too, which no month shows.
+    /// The item i, or one merged into it, has a row in the table: it has been met on a list
+    /// this phone holds or at a home.
+    private static func met(_ table: String) -> String {
+        """
+        EXISTS (SELECT 1 FROM \(table) u WHERE u.server_id = i.server_id AND u.household_id = i.household_id
+                AND (u.item_id = i.id OR u.item_id IN (SELECT m.id FROM items m WHERE m.server_id = i.server_id AND m.household_id = i.household_id AND m.merged_into = i.id)))
+        """
+    }
+
+    /// Every item this person has met that is not retired or merged away, by name: the ones
+    /// never bought too, which no month shows. A name is met on a list this phone holds or at
+    /// a home; what someone else typed on a list of their own and nowhere else arrives as a
+    /// name alone, and is left out.
     static func allItems(_ db: Database, _ s: Scope) throws -> [CatalogItem] {
         try Row.fetchAll(db, sql: """
             SELECT i.id, i.name,
@@ -71,6 +82,7 @@ extension Queries {
               (SELECT MAX(CAST(substr(e.cleared_hlc, 1, 13) AS INTEGER)) FROM entries e WHERE e.server_id = i.server_id AND e.household_id = i.household_id AND e.item_id = i.id AND e.cleared_hlc IS NOT NULL) AS last_at
             FROM items i
             WHERE i.server_id = ? AND i.household_id = ? AND i.merged_into IS NULL AND i.archived_at IS NULL
+              AND (\(met("entries")) OR \(met("flags")) OR \(met("staples")) OR \(met("proposals")))
             ORDER BY i.norm_name, i.name, i.id
             """, arguments: [s.serverID, s.householdID]).map { r in
             CatalogItem(itemID: r["id"], name: r["name"], times: r["times"], lastAt: r["last_at"])

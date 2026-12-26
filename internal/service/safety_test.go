@@ -241,6 +241,35 @@ func TestAPersonalListIsSaidToNobodyElse(t *testing.T) {
 	if n, err := svc.AddedByOthersSince(ctx, h.ID, b.person, 0); err != nil || n != 1 {
 		t.Errorf("Sam's badge counts %d, want the one shared add (%v)", n, err)
 	}
+	// All items shows a name to those who have met it on a list of theirs
+	names := func(person string) string {
+		t.Helper()
+		all, err := svc.WebItems(ctx, domain.Scope{HouseholdID: h.ID, PersonID: person, Role: domain.RoleMember}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range all {
+			out = append(out, it.Name)
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := names(b.person); got != "melk" {
+		t.Errorf("Sam's All items holds %q, want melk alone", got)
+	}
+	if got := names(a.person); got != "melk, surprise for Sam" {
+		t.Errorf("the list's own person's All items holds %q", got)
+	}
+	// a staple at a home is the family's, whoever named the item
+	if res := sync1(t, svc, h, a,
+		a.event("home.created", map[string]any{"home_id": "HOME1", "name": "Thuis"}),
+		a.event("staple.added", map[string]any{"home_id": "HOME1", "item_id": secret}),
+	); len(res.Rejected) != 0 {
+		t.Fatalf("%v", res.Rejected)
+	}
+	if got := names(b.person); got != "melk, surprise for Sam" {
+		t.Errorf("after the staple Sam's All items holds %q", got)
+	}
 }
 
 // The export writes a list's file whatever its id looks like, and a device

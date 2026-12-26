@@ -121,6 +121,25 @@ final class HistoryLogicTests: XCTestCase {
         XCTAssertEqual(try all().map(\.name), ["melk"])
     }
 
+    /// A name that arrives without a row anywhere is what someone typed on a list of their
+    /// own: All items leaves it out until this person meets it, on a list or at a home.
+    func testAllItemsLeavesOutANameNeverMet() throws {
+        let s = try session()
+        let scope = try XCTUnwrap(s.scope)
+        func all() throws -> [String] { try s.store.read(scope) { db, sc in try Queries.allItems(db, sc) }.map(\.name) }
+        _ = try ListActions.add("melk", to: "L1", in: s)
+        try s.record(Kind.itemNamed, ItemPayload(itemID: "SECRET", name: "surprise for Sam"))
+        try s.record(Kind.itemNamed, ItemPayload(itemID: "OTHER", name: "kaarsen"))
+        XCTAssertEqual(try all(), ["melk"])
+        // a staple at a home is the family's
+        try HomeActions.addStaple(itemID: "SECRET", home: "G", in: s)
+        XCTAssertEqual(try all(), ["melk", "surprise for Sam"])
+        // an item is met through the one merged into it
+        guard case .added(let kaars) = try ListActions.add("kaars", to: "L1", in: s) else { return XCTFail("not added") }
+        try HomeActions.mergeItem(kaars, into: "OTHER", in: s)
+        XCTAssertEqual(try all(), ["kaarsen", "melk", "surprise for Sam"])
+    }
+
     /// Retire from History: the item leaves autocomplete and the usual items, keeps its month,
     /// and typing its name again in full brings it back.
     func testRetireLeavesTypingAndKeepsTheMonth() throws {
