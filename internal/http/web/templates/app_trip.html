@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="dm-app">
   <h1>{{t "%s to %s" .Data.View.Trip.FromName .Data.View.Trip.ToName}}</h1>
-  <p class="dm-muted">{{date .Data.View.Trip.Date}}{{if .Data.View.Trip.ListName}}, {{t "shopping on %s" .Data.View.Trip.ListName}}{{end}}{{if .Data.View.Trip.Arrived}}. {{t "Arrived."}}{{else if .Data.View.Trip.Cancelled}}. {{t "Cancelled."}}{{end}}</p>
+  <p class="dm-muted">{{.Day .Data.View.Trip.Date}}{{if .Data.View.Trip.ListName}}, {{t "shopping on %s" .Data.View.Trip.ListName}}{{end}}{{if .Data.View.Trip.Arrived}}. {{t "Arrived."}}{{else if .Data.View.Trip.Cancelled}}. {{t "Cancelled."}}{{end}}</p>
   {{$page := .Data.Page}}{{$csrf := .CSRF}}
   {{if .Data.View.Trip.Open}}
     {{if not .Data.View.Carries}}
@@ -21,8 +21,16 @@
     </section>
     {{end}}
     <div class="dm-row-actions">
-      <form method="post" action="{{$page}}/arrived"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-button" type="submit">{{t "Arrived"}}</button></form>
-      <form method="post" action="{{$page}}/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-button dm-button-quiet" type="submit">{{t "Cancel the trip"}}</button></form>
+      {{if eq .Data.Arm "arrive"}}
+      <form method="post" action="{{$page}}/arrived"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-button" type="submit" autofocus>{{t "Really arrived?"}}</button></form>
+      <a class="dm-quiet-link dm-keep" href="{{$page}}">{{t "Not yet"}}</a>
+      {{else if eq .Data.Arm "cancel"}}
+      <form method="post" action="{{$page}}/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-button dm-button-danger" type="submit" autofocus>{{t "Really cancel?"}}</button></form>
+      <a class="dm-quiet-link dm-keep" href="{{$page}}">{{t "Keep it"}}</a>
+      {{else}}
+      <a class="dm-button" href="{{$page}}?arm=arrive">{{t "Arrived"}}</a>
+      <a class="dm-button dm-button-quiet" href="{{$page}}?arm=cancel">{{t "Cancel the trip"}}</a>
+      {{end}}
     </div>
   {{end}}
 </div>

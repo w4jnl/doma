@@ -1,0 +1,5 @@
+{{/* arm: an action that asks once more, with no script. Not armed it is a link that
+     arms it; armed it is the button that does it and the way back. The dict holds
+     Armed, Arm (the address that arms), Back, Action, CSRF, Word, Ask and, when the
+     word alone does not say what, Label; Button draws the unarmed word as a button. */}}
+{{define "arm"}}{{if .Armed}}<form method="post" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="dm-button dm-button-danger" type="submit" autofocus>{{t .Ask}}</button></form><a class="dm-quiet-link dm-keep" href="{{.Back}}">{{t "Keep it"}}</a>{{else}}<a class="{{if .Button}}dm-button dm-button-quiet{{else}}dm-quiet-link{{end}}" href="{{.Arm}}"{{if .Label}} aria-label="{{.Label}}"{{end}}>{{t .Word}}</a>{{end}}{{end}}

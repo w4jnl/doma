@@ -62,11 +62,11 @@ func (h *Web) problem(w http.ResponseWriter, r *http.Request, err error, again f
 	case err == nil:
 		return false
 	case errors.Is(err, domain.ErrNotFound):
-		http.NotFound(w, r)
+		h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 	case errors.Is(err, domain.ErrForbidden):
-		http.Error(w, "owners only", http.StatusForbidden)
+		h.trouble(w, r, http.StatusForbidden, "Only an owner of the household can do that.")
 	case errors.Is(err, domain.ErrConflict):
-		http.Error(w, "that already happened", http.StatusConflict)
+		h.trouble(w, r, http.StatusConflict, "That was done already, or cannot be done now.")
 	default:
 		var ve domain.ErrValidation
 		if errors.As(err, &ve) && again != nil {
@@ -247,7 +247,7 @@ func (h *Web) renderTrips(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 			shopping = append(shopping, l)
 		}
 	}
-	d := tripsData{Base: "/app/h/" + sc.HouseholdID, Trips: trips, Homes: homes, Lists: shopping, Today: h.now().Format("2006-01-02"), Error: problem}
+	d := tripsData{Base: "/app/h/" + sc.HouseholdID, Trips: trips, Homes: homes, Lists: shopping, Error: problem}
 	for _, t := range trips {
 		if t.Open() {
 			d.Upcoming = append(d.Upcoming, t)
@@ -260,13 +260,25 @@ func (h *Web) renderTrips(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		h.fail(w, r, err)
 		return
 	}
+	now := h.now()
+	if p.Zone != nil {
+		now = now.In(p.Zone)
+	}
+	d.Today = now.Format("2006-01-02")
 	p.Live = false
 	p.Data = d
 	h.render(w, status, "app_trips", p)
 }
 
 func (h *Web) appPlanTrip(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
-	day, err := time.Parse("2006-01-02", r.PostFormValue("date"))
+	// the day is the household's: its midnight, as a phone at home would store it
+	zone := time.UTC
+	if hh, err := h.svc.Household(r.Context(), sc); err == nil {
+		if z, err := time.LoadLocation(hh.Timezone); err == nil {
+			zone = z
+		}
+	}
+	day, err := time.ParseInLocation("2006-01-02", r.PostFormValue("date"), zone)
 	if err != nil {
 		h.renderTrips(w, r, sess, sc, http.StatusUnprocessableEntity, "Give the day of the trip.")
 		return
@@ -282,6 +294,8 @@ type tripData struct {
 	Base string
 	Page string
 	View *service.WebTripView
+	// Arm is what was asked for and waits for its second word: arrive or cancel.
+	Arm string
 }
 
 func (h *Web) appTrip(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -296,7 +310,7 @@ func (h *Web) appTrip(w http.ResponseWriter, r *http.Request, sess *auth.Session
 		return
 	}
 	p.Live = false
-	p.Data = tripData{Base: "/app/h/" + sc.HouseholdID, Page: "/app/h/" + sc.HouseholdID + "/trip/" + view.Trip.ID, View: view}
+	p.Data = tripData{Base: "/app/h/" + sc.HouseholdID, Page: "/app/h/" + sc.HouseholdID + "/trip/" + view.Trip.ID, View: view, Arm: r.URL.Query().Get("arm")}
 	h.render(w, http.StatusOK, "app_trip", p)
 }
 
@@ -334,9 +348,14 @@ type familyData struct {
 	Lists     []service.WebList
 	Owner     bool
 	Me        string
-	// Credential is the one this browser is signed in with.
+	// Credential is the one this browser is signed in with; SignedInBy names the
+	// phone when that is a phone's key, which is not this browser's to remove.
 	Credential string
-	Error      string
+	SignedInBy string
+	// Arm is what was asked for and waits for its second word: "member:<id>",
+	// "invite:<id>", "guest:<id>" or "device:<id>".
+	Arm   string
+	Error string
 }
 
 func (h *Web) appFamily(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -360,7 +379,15 @@ func (h *Web) renderFamily(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		h.fail(w, r, err)
 		return
 	}
-	d := familyData{Base: "/app/h/" + sc.HouseholdID, Household: hh, Members: members, Devices: me.Credentials, Owner: sc.Role == domain.RoleOwner, Me: sess.User, Credential: sess.Credential, Error: problem}
+	d := familyData{Base: "/app/h/" + sc.HouseholdID, Household: hh, Members: members, Devices: me.Credentials, Owner: sc.Role == domain.RoleOwner, Me: sess.User, Credential: sess.Credential, Arm: r.URL.Query().Get("arm"), Error: problem}
+	for _, c := range me.Credentials {
+		if c.ID == sess.Credential && c.Kind == domain.KindDeviceKey {
+			d.SignedInBy = c.Label
+			if d.SignedInBy == "" {
+				d.SignedInBy = c.Platform
+			}
+		}
+	}
 	if d.Owner {
 		if d.Invites, err = h.svc.Invites(ctx, sc); err != nil {
 			h.fail(w, r, err)

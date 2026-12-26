@@ -6,6 +6,23 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **The web client asks before what cannot be taken back.** Removing a member, a device, an
+  invite or a guest link, sharing a personal list, removing a staple or a section, Arrived and
+  Cancel on a trip, and Clear now ask once more in place; before, one click did it. A browser
+  signed in by a phone no longer calls that phone "this browser": it says who signed it in and
+  offers Sign this browser out.
+- **The web client at a keyboard and on a phone.** The blank band above every page is gone. A
+  row's Edit and Not needed are in sight without the pointer. Striking a row keeps the focus
+  on it, Escape leaves a row being edited, and a link skips the sidebar. At phone width the
+  words and the Have, Low, Out control are finger-sized and a staple's name has room.
+- **The web client says what went wrong.** A refused line comes back with its reason and what
+  was typed. A page whose sign-in ended goes to the sign-in instead of going quiet, a line says
+  when doma cannot be reached, and a missing page is a page of doma's in your language.
+- **A trip's day is the day at home.** A trip planned on the phone showed a day early in the
+  browser.
+- **Admin.** A lost phone can be removed from the household's page; a failed snapshot run says
+  so; notices are no longer taken from the address.
+
 - **A list of your own is said to nobody else.** A push told the other members what someone
   added to a personal list, and the number on the icon counted it; the web client offered other
   people's personal items while typing. All three now leave them out.

@@ -1,15 +1,15 @@
 {{define "content"}}
 <div class="dm-app">
   <h1>{{.Data.View.Home.Name}}</h1>
-  {{if .Data.Error}}<p class="dm-error">{{t .Data.Error}}</p>{{end}}
-  {{$page := .Data.Page}}{{$csrf := .CSRF}}
+  {{if .Data.Error}}<p class="dm-error" role="alert">{{t .Data.Error}}</p>{{end}}
+  {{$page := .Data.Page}}{{$csrf := .CSRF}}{{$arm := .Data.Arm}}
   <div class="dm-cols">
   <div>
   <section>
     <h2>{{t "Staples"}}</h2>
     <form method="post" action="{{$page}}/staples" class="dm-add dm-addbar">
       <input type="hidden" name="_csrf" value="{{$csrf}}">
-      <input class="dm-input" name="text" placeholder="{{t "Add a staple"}}" required maxlength="200" autocomplete="off">
+      <input class="dm-input" name="text" placeholder="{{t "Add a staple"}}" aria-label="{{t "Add a staple"}}" required maxlength="200" autocomplete="off">
       {{if .Data.Sections}}<select class="dm-input dm-select" name="section" aria-label="{{t "Section"}}"><option value="">{{t "No section"}}</option>{{range .Data.Sections}}<option>{{.}}</option>{{end}}</select>{{end}}
       <button class="dm-button" type="submit">{{t "Add"}}</button>
     </form>
@@ -27,12 +27,17 @@
     <div class="dm-section-head">
       <h3>{{.Name}}</h3>
       <a class="dm-quiet-link" href="{{$page}}?section={{.Name}}">{{t "Rename"}}</a>
-      <form method="post" action="{{$page}}/section"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="old" value="{{.Name}}"><input type="hidden" name="name" value=""><button class="dm-quiet-link" type="submit" aria-label="{{t "Remove the section %s; its staples stay" .Name}}">{{t "Remove"}}</button></form>
+      {{if eq $arm (print "section:" .Name)}}
+      <form method="post" action="{{$page}}/section"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="old" value="{{.Name}}"><input type="hidden" name="name" value=""><button class="dm-button dm-button-danger" type="submit" autofocus>{{t "Really remove?"}}</button></form>
+      <a class="dm-quiet-link dm-keep" href="{{$page}}">{{t "Keep it"}}</a>
+      {{else}}
+      <a class="dm-quiet-link" href="{{$page}}?arm=section:{{.Name}}" aria-label="{{t "Remove the section %s; its staples stay" .Name}}">{{t "Remove"}}</a>
+      {{end}}
     </div>
     {{end}}
     {{end}}
     <ul class="dm-rows">
-      {{range .Rows}}{{if eq .ItemID $.Data.Move}}{{template "moverow" (dict "Page" $page "CSRF" $csrf "R" . "Sections" $.Data.Sections)}}{{else}}{{template "flagrow" (dict "Page" $page "CSRF" $csrf "R" . "Staple" true)}}{{end}}{{end}}
+      {{range .Rows}}{{if eq .ItemID $.Data.Move}}{{template "moverow" (dict "Page" $page "CSRF" $csrf "R" . "Sections" $.Data.Sections)}}{{else}}{{template "flagrow" (dict "Page" $page "CSRF" $csrf "R" . "Staple" true "Arm" $arm)}}{{end}}{{end}}
     </ul>
     {{end}}
     {{else}}
@@ -43,7 +48,7 @@
   <section>
     <h2>{{t "Also here"}}</h2>
     <ul class="dm-rows">
-      {{range .Data.View.Others}}{{template "flagrow" (dict "Page" $page "CSRF" $csrf "R" . "Staple" false)}}{{end}}
+      {{range .Data.View.Others}}{{template "flagrow" (dict "Page" $page "CSRF" $csrf "R" . "Staple" false "Arm" $arm)}}{{end}}
     </ul>
   </section>
   {{end}}
@@ -83,7 +88,7 @@
     <h2>{{t "Trips"}}</h2>
     <ul class="dm-rows">
       {{range .Data.View.Trips}}
-      <li><a class="dm-row-link" href="{{$.Data.Base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{date .Date}}{{if .Arrived}}, {{t "arrived"}}{{else if .Cancelled}}, {{t "cancelled"}}{{end}}</span></a></li>
+      <li><a class="dm-row-link" href="{{$.Data.Base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{$.Day .Date}}{{if .Arrived}}, {{t "arrived"}}{{else if .Cancelled}}, {{t "cancelled"}}{{end}}</span></a></li>
       {{end}}
     </ul>
   </section>
@@ -101,26 +106,23 @@
 </div>
 {{end}}
 {{define "flagrow"}}
-<li class="dm-flagrow">
+<li class="dm-flagrow" id="s-{{.R.ItemID}}">
   <span class="dm-flag dm-flag-{{.R.State}}"><svg class="dm-glyph" aria-hidden="true"><use href="#i-{{.R.State}}"/></svg>{{t .R.State}}</span>
   <span class="dm-grow">{{.R.Name}}{{if .R.SetAt}} <span class="dm-meta">{{ago .R.SetAt}}</span>{{end}}</span>
   <form method="post" action="{{.Page}}/flag/{{.R.ItemID}}" class="dm-flagbar">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <button class="dm-quiet-link{{if eq .R.State "have"}} dm-on{{end}}" name="state" value="have" type="submit">{{t "Have"}}</button>
-    <button class="dm-quiet-link{{if eq .R.State "low"}} dm-on{{end}}" name="state" value="low" type="submit">{{t "Low"}}</button>
-    <button class="dm-quiet-link{{if eq .R.State "out"}} dm-on{{end}}" name="state" value="out" type="submit">{{t "Out"}}</button>
+    <button class="dm-quiet-link{{if eq .R.State "have"}} dm-on{{end}}" name="state" value="have" type="submit" aria-pressed="{{eq .R.State "have"}}" aria-label="{{t "%s: have" .R.Name}}">{{t "Have"}}</button>
+    <button class="dm-quiet-link{{if eq .R.State "low"}} dm-on{{end}}" name="state" value="low" type="submit" aria-pressed="{{eq .R.State "low"}}" aria-label="{{t "%s: low" .R.Name}}">{{t "Low"}}</button>
+    <button class="dm-quiet-link{{if eq .R.State "out"}} dm-on{{end}}" name="state" value="out" type="submit" aria-pressed="{{eq .R.State "out"}}" aria-label="{{t "%s: out" .R.Name}}">{{t "Out"}}</button>
   </form>
   {{if .Staple}}
-  <a class="dm-quiet-link" href="{{.Page}}?move={{.R.ItemID}}" aria-label="{{t "Move %s to a section" .R.Name}}">{{t "Move"}}</a>
-  <form method="post" action="{{.Page}}/staples/{{.R.ItemID}}/remove">
-    <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <button class="dm-quiet-link" type="submit" aria-label="{{t "Remove %s from the staples" .R.Name}}">{{t "Remove"}}</button>
-  </form>
+  <a class="dm-quiet-link" href="{{.Page}}?move={{.R.ItemID}}#s-{{.R.ItemID}}" aria-label="{{t "Move %s to a section" .R.Name}}">{{t "Move"}}</a>
+  {{template "arm" (dict "Armed" (eq .Arm (print "staple:" .R.ItemID)) "Arm" (print .Page "?arm=staple:" .R.ItemID "#s-" .R.ItemID) "Back" (print .Page "#s-" .R.ItemID) "Action" (print .Page "/staples/" .R.ItemID "/remove") "CSRF" .CSRF "Word" "Remove" "Ask" "Really remove?" "Label" (t "Remove %s from the staples" .R.Name))}}
   {{end}}
 </li>
 {{end}}
 {{define "moverow"}}
-<li class="dm-flagrow dm-moverow">
+<li class="dm-flagrow dm-moverow" id="s-{{.R.ItemID}}">
   <span class="dm-grow">{{.R.Name}}</span>
   <form method="post" action="{{.Page}}/staples/{{.R.ItemID}}/move" class="dm-flagbar">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">

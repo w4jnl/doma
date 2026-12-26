@@ -79,11 +79,20 @@ func (h *Web) member(fn func(http.ResponseWriter, *http.Request, *auth.Session))
 			sess = nil
 		}
 		if sess == nil {
-			if r.Method == http.MethodGet {
+			switch {
+			case r.Header.Get("HX-Request") == "true":
+				// a fragment or a form of a page whose session is gone (a restart, a month
+				// away): the page goes to the sign-in, it does not get that page swapped
+				// into its rows
+				w.Header().Set("HX-Redirect", "/app")
+				w.WriteHeader(http.StatusUnauthorized)
+			case strings.HasSuffix(r.URL.Path, "/events"):
+				w.WriteHeader(http.StatusUnauthorized)
+			case r.Method == http.MethodGet:
 				http.Redirect(w, r, "/app", http.StatusSeeOther)
-				return
+			default:
+				http.Redirect(w, r, "/app", http.StatusSeeOther)
 			}
-			http.Error(w, "sign in first", http.StatusUnauthorized)
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -104,7 +113,7 @@ func (h *Web) inHousehold(fn func(http.ResponseWriter, *http.Request, *auth.Sess
 		sc, err := h.svc.MemberScope(r.Context(), sess.User, r.PathValue("household"))
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
-				http.NotFound(w, r)
+				h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 				return
 			}
 			h.fail(w, r, err)
@@ -134,7 +143,7 @@ func (h *Web) appRoot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(hs) == 0 {
-			h.render(w, http.StatusOK, "app_none", page{Lang: h.lang(r), Title: "doma", Bare: true})
+			h.render(w, http.StatusOK, "app_none", page{Lang: h.lang(r), Title: "doma", Bare: true, CSRF: sess.CSRF})
 			return
 		}
 		pick := hs[0].ID
@@ -395,7 +404,13 @@ func (h *Web) memberPage(r *http.Request, sess *auth.Session, sc domain.Scope, t
 	if err != nil {
 		return page{}, err
 	}
-	return page{Lang: h.lang(r), Title: title, Member: true, Nav: nav, CSRF: sess.CSRF, Households: hs, Household: sc.HouseholdID, Live: true, Lists: lists}, nil
+	p := page{Lang: h.lang(r), Title: title, Member: true, Nav: nav, CSRF: sess.CSRF, Households: hs, Household: sc.HouseholdID, Live: true, Lists: lists}
+	if hh, err := h.svc.Household(r.Context(), sc); err == nil {
+		if zone, err := time.LoadLocation(hh.Timezone); err == nil {
+			p.Zone = zone
+		}
+	}
+	return p, nil
 }
 
 func (h *Web) offerPasskey(r *http.Request, sess *auth.Session) bool {
@@ -461,11 +476,13 @@ type listData struct {
 	// counts follow the list.
 	Lists     []service.WebList
 	Household string
-	// Colours are the six a list may wear; Arm says Archive was asked for
-	// and waits for its second word; Error is what a rename was refused for.
+	// Colours are the six a list may wear; Arm is what was asked for and waits
+	// for its second word (archive, share or clear); Error is what a rename
+	// was refused for; Text is what was typed when an add was refused.
 	Colours []string
-	Arm     bool
+	Arm     string
 	Error   string
+	Text    string
 }
 
 // suggestData is what the catalog offers for the typed text.
@@ -488,11 +505,12 @@ func (h *Web) appList(w http.ResponseWriter, r *http.Request, sess *auth.Session
 	h.renderListPage(w, r, sess, sc, http.StatusOK, "")
 }
 
-func (h *Web) renderListPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope, status int, problem string) {
+// renderListPage is the list's page; typed is what an add was refused with, put back in the field.
+func (h *Web) renderListPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope, status int, problem string, typed ...string) {
 	view, err := h.svc.WebList(r.Context(), sc, r.PathValue("list"))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			http.NotFound(w, r)
+			h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 			return
 		}
 		h.fail(w, r, err)
@@ -504,7 +522,7 @@ func (h *Web) renderListPage(w http.ResponseWriter, r *http.Request, sess *auth.
 		return
 	}
 	p.Current = view.List.ID
-	p.Data = listData{Base: listBase(sc, r), View: view, Colours: service.ListColours(), Arm: r.URL.Query().Get("arm") == "archive", Error: problem}
+	p.Data = listData{Base: listBase(sc, r), View: view, Colours: service.ListColours(), Arm: r.URL.Query().Get("arm"), Error: problem, Text: strings.Join(typed, "")}
 	h.render(w, status, "app_list", p)
 }
 
@@ -517,11 +535,13 @@ func (h *Web) appListRows(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 	h.appFragment(w, r, sess, sc, "_app_rows")
 }
 
-func (h *Web) appFragment(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope, name string) {
+// appFragment answers with a part of the list's page; refused is the reason and the typed
+// text of an add that was turned down, shown with the field.
+func (h *Web) appFragment(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope, name string, refused ...string) {
 	view, err := h.svc.WebList(r.Context(), sc, r.PathValue("list"))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			http.NotFound(w, r)
+			h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 			return
 		}
 		h.fail(w, r, err)
@@ -532,7 +552,11 @@ func (h *Web) appFragment(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		h.fail(w, r, err)
 		return
 	}
-	body, err := h.renderBytes(name, page{Lang: h.lang(r), Member: true, CSRF: sess.CSRF, Data: listData{Base: listBase(sc, r), View: view, Lists: lists, Household: sc.HouseholdID}})
+	data := listData{Base: listBase(sc, r), View: view, Lists: lists, Household: sc.HouseholdID, Arm: r.URL.Query().Get("arm")}
+	if len(refused) == 2 {
+		data.Error, data.Text = refused[0], refused[1]
+	}
+	body, err := h.renderBytes(name, page{Lang: h.lang(r), Member: true, CSRF: sess.CSRF, Data: data})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -567,6 +591,13 @@ func (h *Web) appAdd(w http.ResponseWriter, r *http.Request, sess *auth.Session,
 			h.appProblem(w, r, err)
 			return
 		}
+		// refused: the reason beside the field, and what was typed still in it
+		if r.Header.Get("HX-Request") == "true" {
+			h.appFragment(w, r, sess, sc, "_app_panel", ve.Msg, text)
+			return
+		}
+		h.renderListPage(w, r, sess, sc, http.StatusUnprocessableEntity, ve.Msg, text)
+		return
 	}
 	h.appAfter(w, r, sess, sc, "_app_panel")
 }
@@ -645,7 +676,7 @@ func (h *Web) appEditForm(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 			return
 		}
 	}
-	http.NotFound(w, r)
+	h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 }
 
 func (h *Web) appEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -654,6 +685,13 @@ func (h *Web) appEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session
 		var ve domain.ErrValidation
 		if !errors.As(err, &ve) && !errors.Is(err, domain.ErrNotFound) {
 			h.appProblem(w, r, err)
+			return
+		}
+		if errors.As(err, &ve) && r.Header.Get("HX-Request") == "true" {
+			// refused: the row stays a field, with the reason and what was typed
+			w.Header().Set("HX-Retarget", "[data-editing]")
+			w.Header().Set("HX-Reswap", "outerHTML")
+			h.fragment(w, r, "_app_edit", page{Lang: h.lang(r), Member: true, CSRF: sess.CSRF, Data: editData{Base: listBase(sc, r), ID: r.PathValue("entry"), Line: text, Error: ve.Msg}})
 			return
 		}
 	}
@@ -712,7 +750,7 @@ func (h *Web) appEvents(w http.ResponseWriter, r *http.Request, _ *auth.Session,
 
 func (h *Web) appProblem(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, domain.ErrNotFound) {
-		http.NotFound(w, r)
+		h.trouble(w, r, http.StatusNotFound, "That is not here, or not any more.")
 		return
 	}
 	h.fail(w, r, err)

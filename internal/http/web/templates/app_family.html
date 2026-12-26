@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="dm-app">
   <h1>{{.Data.Household.Name}}</h1>
-  {{if .Data.Error}}<p class="dm-error">{{t .Data.Error}}</p>{{end}}
-  {{$base := .Data.Base}}{{$csrf := .CSRF}}{{$owner := .Data.Owner}}{{$me := .Data.Me}}
+  {{if .Data.Error}}<p class="dm-error" role="alert">{{t .Data.Error}}</p>{{end}}
+  {{$base := .Data.Base}}{{$csrf := .CSRF}}{{$owner := .Data.Owner}}{{$me := .Data.Me}}{{$arm := .Data.Arm}}{{$family := print .Data.Base "/family"}}
   <section>
     <h2>{{t "Members"}}</h2>
     <ul class="dm-rows">
@@ -10,7 +10,7 @@
       <li>
         <span class="dm-grow">{{.DisplayName}}{{if eq .PersonID $me}} <span class="dm-meta">{{t "you"}}</span>{{end}}</span>
         <span class="dm-meta">{{t (print .Role)}}{{if .LastSeenAt}}, {{t "seen %s" (ago .LastSeenAt)}}{{end}}</span>
-        {{if and $owner (ne .PersonID $me)}}<form method="post" action="{{$base}}/family/members/{{.PersonID}}/remove"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-quiet-link" type="submit" aria-label="{{t "Remove %s" .DisplayName}}">{{t "Remove"}}</button></form>{{end}}
+        {{if and $owner (ne .PersonID $me)}}{{template "arm" (dict "Armed" (eq $arm (print "member:" .PersonID)) "Arm" (print $family "?arm=member:" .PersonID) "Back" $family "Action" (print $family "/members/" .PersonID "/remove") "CSRF" $csrf "Word" "Remove" "Ask" "Really remove?" "Label" (t "Remove %s" .DisplayName))}}{{end}}
       </li>
       {{end}}
     </ul>
@@ -27,7 +27,7 @@
     {{if .Data.Invites}}
     <ul class="dm-rows">
       {{range .Data.Invites}}{{if and (not .UsedAt) (not .RevokedAt)}}
-      <li><span class="dm-grow">{{t (print .Role " invite")}}</span><span class="dm-meta">{{t "until %s" (date .ExpiresAt)}}</span><form method="post" action="{{$base}}/family/invites/{{.ID}}/revoke"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-quiet-link" type="submit">{{t "Revoke"}}</button></form></li>
+      <li><span class="dm-grow">{{t (print .Role " invite")}}</span><span class="dm-meta">{{t "until %s" (date .ExpiresAt)}}</span>{{template "arm" (dict "Armed" (eq $arm (print "invite:" .ID)) "Arm" (print $family "?arm=invite:" .ID) "Back" $family "Action" (print $family "/invites/" .ID "/revoke") "CSRF" $csrf "Word" "Revoke" "Ask" "Really revoke?")}}</li>
       {{end}}{{end}}
     </ul>
     {{end}}
@@ -37,17 +37,16 @@
     {{if and .Data.Homes .Data.Lists}}
     <form method="post" action="{{$base}}/family/guests" class="dm-inline-form">
       <input type="hidden" name="_csrf" value="{{$csrf}}">
-      <label class="dm-field"><span>{{t "Who"}}</span><input class="dm-input" name="label" placeholder="{{t "the cleaner"}}" required maxlength="80"></label>
+      <label class="dm-field"><span>{{t "Who"}}</span><input class="dm-input" name="label" placeholder="{{t "the cleaner"}}" required maxlength="64"></label>
       <label class="dm-field"><span>{{t "Home"}}</span><select class="dm-input" name="home">{{range .Data.Homes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
       <label class="dm-field"><span>{{t "List"}}</span><select class="dm-input" name="list">{{range .Data.Lists}}<option value="{{.ID}}"{{if .Default}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-      <input type="hidden" name="days" value="7">
       <button class="dm-button" type="submit">{{t "Make a link"}}</button>
     </form>
     {{end}}
     {{if .Data.Guests}}
     <ul class="dm-rows">
       {{range .Data.Guests}}{{if not .Revoked}}
-      <li><span class="dm-grow">{{.Label}}</span><span class="dm-meta">{{t "until %s" (date .ExpiresAt)}}</span><form method="post" action="{{$base}}/family/guests/{{.CredentialID}}/revoke"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-quiet-link" type="submit">{{t "Revoke"}}</button></form></li>
+      <li><span class="dm-grow">{{.Label}}</span><span class="dm-meta">{{t "until %s" (date .ExpiresAt)}}</span>{{template "arm" (dict "Armed" (eq $arm (print "guest:" .CredentialID)) "Arm" (print $family "?arm=guest:" .CredentialID) "Back" $family "Action" (print $family "/guests/" .CredentialID "/revoke") "CSRF" $csrf "Word" "Revoke" "Ask" "Really revoke?" "Label" (t "Revoke %s" .Label))}}</li>
       {{end}}{{end}}
     </ul>
     {{end}}
@@ -58,12 +57,19 @@
     <ul class="dm-rows">
       {{range .Data.Devices}}
       <li>
-        <span class="dm-grow">{{if .Label}}{{.Label}}{{else}}{{.Platform}}{{end}}{{if eq .ID $.Data.Credential}} <span class="dm-meta">{{t "this browser"}}</span>{{end}}</span>
+        {{$name := .Label}}{{if not $name}}{{$name = .Platform}}{{end}}
+        <span class="dm-grow">{{$name}}{{if and (eq .ID $.Data.Credential) (eq .Kind "passkey")}} <span class="dm-meta">{{t "this browser"}}</span>{{end}}</span>
         <span class="dm-meta">{{if eq .Kind "passkey"}}{{t "passkey"}}{{else if eq .Kind "device_key"}}{{.Platform}}{{end}}{{if .LastUsedAt}}, {{t "seen %s" (ago .LastUsedAt)}}{{end}}</span>
-        <form method="post" action="{{$base}}/family/devices/{{.ID}}/revoke"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-quiet-link" type="submit" aria-label="{{t "Revoke %s" .Label}}">{{t "Revoke"}}</button></form>
+        {{template "arm" (dict "Armed" (eq $arm (print "device:" .ID)) "Arm" (print $family "?arm=device:" .ID) "Back" $family "Action" (print $family "/devices/" .ID "/revoke") "CSRF" $csrf "Word" "Revoke" "Ask" "Really revoke?" "Label" (t "Revoke %s" $name))}}
       </li>
       {{end}}
     </ul>
+    {{if .Data.SignedInBy}}
+    <div class="dm-notice dm-row-actions">
+      <span class="dm-grow">{{t "This browser was signed in by %s. Revoking that removes the phone, not this browser." .Data.SignedInBy}}</span>
+      <form method="post" action="/app/signout"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="dm-button dm-button-quiet" type="submit">{{t "Sign this browser out"}}</button></form>
+    </div>
+    {{end}}
   </section>
 </div>
 {{end}}

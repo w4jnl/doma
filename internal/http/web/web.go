@@ -107,6 +107,13 @@ func New(svc *service.Service, log *slog.Logger, secure bool) (*Web, error) {
 				}
 				return strconv.FormatFloat(*q, 'f', -1, 64)
 			},
+			// colour is a list colour's name in words, for the choice a screen reader says
+			"colour": func(token string) string {
+				if name, ok := colourNames[token]; ok {
+					return name
+				}
+				return token
+			},
 			// dict passes more than one value into a defined template
 			"dict": func(kv ...any) map[string]any {
 				m := map[string]any{}
@@ -123,7 +130,7 @@ func New(svc *service.Service, log *slog.Logger, secure bool) (*Web, error) {
 			if base == "layout.html" || strings.HasPrefix(base, "_") {
 				continue
 			}
-			files := []string{"templates/layout.html", "templates/_side.html", name}
+			files := []string{"templates/layout.html", "templates/_side.html", "templates/_arm.html", name}
 			if strings.HasPrefix(base, "guest") || base == "_guest_fragment.html" {
 				files = append(files, "templates/_guest_list.html", "templates/_guest_panel.html")
 			}
@@ -204,6 +211,7 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/h/{id}/invite", h.admin(h.ownerInvite))
 	mux.HandleFunc("POST /admin/h/{id}/quotas", h.admin(h.setQuotas))
 	mux.HandleFunc("POST /admin/h/{id}/delete", h.admin(h.deleteHousehold))
+	mux.HandleFunc("POST /admin/h/{id}/devices/{credential}/revoke", h.admin(h.adminRevokeDevice))
 	mux.HandleFunc("GET /admin/h/{id}/export", h.admin(h.exportHousehold))
 	mux.HandleFunc("GET /admin/server", h.admin(h.serverPage))
 	mux.HandleFunc("POST /admin/server/apns", h.admin(h.uploadAPNSKey))
@@ -239,6 +247,9 @@ func inlineMark() (template.HTML, error) {
 	return template.HTML(svg), nil //nolint:gosec // G203: our own asset
 }
 
+// colourNames are the six list colours as the design system names them.
+var colourNames = map[string]string{"list-1": "teal", "list-2": "sky", "list-3": "violet", "list-4": "plum", "list-5": "gold", "list-6": "moss"}
+
 // inlineSprite is the pictogram sprite from assets/icons, inlined once so
 // <use href="#i-name"> works on every page.
 func inlineSprite() (template.HTML, error) {
@@ -250,6 +261,9 @@ func inlineSprite() (template.HTML, error) {
 	if i := strings.Index(svg, "<svg"); i > 0 {
 		svg = svg[i:]
 	}
+	// the file hides itself with a style attribute, which the pages' CSP refuses: the
+	// sheet's .dm-sprite does it here
+	svg = strings.Replace(svg, ` style="display:none"`, "", 1)
 	svg = strings.Replace(svg, "<svg ", `<svg class="dm-sprite" aria-hidden="true" width="0" height="0" `, 1)
 	return template.HTML(svg), nil //nolint:gosec // G203: our own asset
 }
@@ -321,6 +335,19 @@ type page struct {
 	// Lang is the language the page is written in: "en", "nl" or "sk", English
 	// when empty. The family's pages take the browser's; the admin's are English.
 	Lang string
+	// Zone is the household's time zone, in which a member's page writes days.
+	Zone *time.Location
+}
+
+// Day is a moment as a day in the household's time zone: 2 Jan 2006, the
+// month in the page's language. A trip planned on a phone is that phone's
+// midnight, which in UTC is the evening before.
+func (p page) Day(ms int64) string {
+	lang := p.Lang
+	if lang == "" {
+		lang = "en"
+	}
+	return dayIn(lang, ms, p.Zone)
 }
 
 func (h *Web) renderBytes(name string, p page) ([]byte, error) {
@@ -375,7 +402,17 @@ func (h *Web) root(w http.ResponseWriter, r *http.Request) {
 
 func (h *Web) fail(w http.ResponseWriter, r *http.Request, err error) {
 	h.log.Error("web error", "err", err, "path", middleware.LogPath(r.URL.Path), "req_id", middleware.GetRequestID(r.Context()))
+	if strings.HasPrefix(r.URL.Path, "/app") || strings.HasPrefix(r.URL.Path, "/g/") {
+		h.trouble(w, r, http.StatusInternalServerError, "Something went wrong here. Try again in a moment.")
+		return
+	}
 	http.Error(w, "internal server error", http.StatusInternalServerError)
+}
+
+// trouble is the page a family member gets when a request cannot be
+// answered: the mark, one sentence in their language and the way back.
+func (h *Web) trouble(w http.ResponseWriter, r *http.Request, status int, sentence string) {
+	h.render(w, status, "app_problem", page{Lang: h.lang(r), Title: "doma", Bare: true, Data: sentence})
 }
 
 // setup

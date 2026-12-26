@@ -575,7 +575,7 @@ func TestWebClientListSuggestsEditsAndHears(t *testing.T) {
 	if res.StatusCode != http.StatusOK || !strings.Contains(body, "volle melk") || !strings.Contains(body, "1.5 l") || !strings.Contains(body, "de blauwe") {
 		t.Errorf("after the edit: %d %s", res.StatusCode, body)
 	}
-	if !strings.Contains(body, `id="side-lists" hx-swap-oob="true"`) || !strings.Contains(body, `id="count" hx-swap-oob="true"`) {
+	if !strings.Contains(body, `id="side-lists" hx-swap-oob="true"`) || !strings.Contains(body, `id="count" role="status" hx-swap-oob="true"`) {
 		t.Errorf("the rows do not carry the sidebar and the count: %s", body)
 	}
 	// struck and cleared, the item is under Recent, and a tap there puts it back
@@ -677,7 +677,7 @@ func TestWebClientManagesListsHomesAndSections(t *testing.T) {
 	if !strings.Contains(body, "<h1>Gouda</h1>") {
 		t.Errorf("the home after its rename: %s", body)
 	}
-	m := regexp.MustCompile(`\?move=([A-Za-z0-9]+)" aria-label="Move melk`).FindStringSubmatch(body)
+	m := regexp.MustCompile(`\?move=([A-Za-z0-9]+)#s-[A-Za-z0-9]+" aria-label="Move melk`).FindStringSubmatch(body)
 	if m == nil {
 		t.Fatalf("no Move on melk: %s", body)
 	}
@@ -896,5 +896,95 @@ func TestABrowserGoesWithTheKeyThatSignedItIn(t *testing.T) {
 	}
 	if res, _ := b.get(lists); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/app" {
 		t.Errorf("after the phone was removed: %d to %q, want the sign-in page", res.StatusCode, res.Header.Get("Location"))
+	}
+}
+
+// What the review of 2026-12-26 asked of the pages: a second word before
+// anything that cannot be taken back, a refusal that keeps what was typed,
+// a page that goes to the sign-in when its session is gone, and days in the
+// household's own time.
+func TestWebClientAsksTwiceAndKeepsWhatWasTyped(t *testing.T) {
+	s := newSuite(t)
+	b, csrf := signInByPhone(t, s, s.a.owner)
+	base := "/app/h/" + s.a.id
+	list := base + "/l/" + s.a.list
+	post := func(path string, v url.Values) reply {
+		v.Set("_csrf", csrf)
+		res, _ := b.form(path, v)
+		return res
+	}
+	// no line of the page's own style: the sprite is hidden by the sheet
+	_, body := b.get(list)
+	if strings.Contains(body, `style="`) {
+		t.Errorf("the page carries a style attribute, which its CSP refuses")
+	}
+	if !strings.Contains(body, `class="dm-skip"`) || !strings.Contains(body, `id="main"`) {
+		t.Errorf("no way past the sidebar for the keyboard")
+	}
+	// Clear asks once more, in the rows and in the page
+	post(list+"/add", url.Values{"text": {"melk"}})
+	_, body = b.get(list)
+	m := regexp.MustCompile(`/check/([A-Za-z0-9]+)`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no row: %s", body)
+	}
+	post(list+"/check/"+m[1], url.Values{})
+	if _, body := b.get(list); !strings.Contains(body, `?arm=clear`) || strings.Contains(body, "Really clear?") || strings.Contains(body, "hx-confirm") {
+		t.Errorf("Clear at rest: %s", body)
+	}
+	if _, body := b.get(list + "/rows?arm=clear"); !strings.Contains(body, "Really clear?") || !strings.Contains(body, "Keep it") {
+		t.Errorf("Clear armed: %s", body)
+	}
+	// an add that is refused comes back with its reason and what was typed
+	long := strings.Repeat("x", 250)
+	res, body := b.htmx(list+"/add", csrf, url.Values{"text": {long}})
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, `role="alert"`) || !strings.Contains(body, `value="`+long+`"`) {
+		t.Errorf("a refused add: %d %s", res.StatusCode, body)
+	}
+	// the family page: a second word before a member, a link or a device goes
+	_, body = b.get(base + "/family")
+	if strings.Contains(body, "/remove\"><input") || !strings.Contains(body, "?arm=member:") || !strings.Contains(body, "?arm=device:") {
+		t.Errorf("the family page removes at one word: %s", body)
+	}
+	if !strings.Contains(body, "Sign this browser out") || strings.Contains(body, "this browser</span>") {
+		t.Errorf("a browser signed in by a phone calls the phone itself: %s", body)
+	}
+	arm := regexp.MustCompile(`\?arm=(member:[A-Za-z0-9]+)`).FindStringSubmatch(body)
+	if _, body := b.get(base + "/family?arm=" + arm[1]); !strings.Contains(body, "Really remove?") || !strings.Contains(body, "Keep it") {
+		t.Errorf("the member armed: %s", body)
+	}
+	// a fragment asked for with no session sends the page to the sign-in
+	gone := newBrowser(t, s.srv.URL)
+	res, body = gone.do(http.MethodGet, list+"/rows", nil, map[string]string{"HX-Request": "true"})
+	if res.StatusCode != http.StatusUnauthorized || res.Header.Get("HX-Redirect") != "/app" || strings.Contains(body, "<html") {
+		t.Errorf("a fragment without a session: %d %q %s", res.StatusCode, res.Header.Get("HX-Redirect"), body)
+	}
+	if res, _ := gone.get(base + "/events"); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the stream without a session: %d", res.StatusCode)
+	}
+	// something that is not there is said in a page of doma's, not a bare line
+	if res, body := b.get(base + "/l/nothing"); res.StatusCode != http.StatusNotFound || !strings.Contains(body, "Back to the lists") {
+		t.Errorf("a list that is not there: %d %s", res.StatusCode, body)
+	}
+	// a trip planned on a phone at its own midnight (23:00 the evening before, in UTC)
+	// is written as the day it is at home
+	var hut string
+	if loc := post(base+"/homes", url.Values{"name": {"Hut"}}).Header.Get("Location"); loc != "" {
+		hut = loc[strings.LastIndex(loc, "/")+1:]
+	}
+	amsterdam, _ := time.LoadLocation("Europe/Amsterdam")
+	day := time.Date(2027, 1, 15, 0, 0, 0, 0, amsterdam)
+	clock, _ := domain.NewClock("p", nil)
+	trip := domain.NewID()
+	if err := s.a.owner.Sync(context.Background(), service.SyncRequest{Households: []service.SyncHousehold{{ID: s.a.id, Events: []json.RawMessage{
+		event(clock, "trip.planned", map[string]any{"trip_id": trip, "from_home_id": s.a.home, "to_home_id": hut, "date": day.UnixMilli()}),
+	}}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := b.get(base + "/trip/" + trip); !strings.Contains(body, "15 Jan 2027") {
+		t.Errorf("the trip's day: %s", body)
+	}
+	if _, body := b.get(base + "/trip/" + trip + "?arm=cancel"); !strings.Contains(body, "Really cancel?") {
+		t.Errorf("Cancel armed: %s", body)
 	}
 }

@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="dm-card dm-signin">
   <h1>{{t "Sign in"}}</h1>
-  <p>{{t "Open doma on your phone, go to Family, tap Add, and scan this code. This browser is then yours."}}</p>
+  <p>{{t "Open doma on your phone, go to Family, tap Scan a code, and scan this code. The phone asks once more, and this browser is then yours."}}</p>
   <div class="dm-qr" id="vouch" hx-get="/app/wait/{{.Data.Token}}" hx-trigger="every 2s" hx-swap="none">{{.Data.QR}}</div>
   <p class="dm-muted">{{t "Or paste this where the app scans:"}} <span class="dm-mono dm-break">{{.Data.Link}}</span></p>
   {{if .Passkeys}}
