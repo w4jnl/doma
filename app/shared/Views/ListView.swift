@@ -854,7 +854,7 @@ struct ListView: View {
     }
 
     /// Edit, in the row: the line as it would be typed, and the home when the household has
-    /// homes. The add bar steps aside so one field is live.
+    /// homes and the list is the family's. The add bar steps aside so one field is live.
     private func editRow(_ row: EntryRow) -> some View {
         HStack(spacing: Tokens.space3) {
             TextField("Name", text: $editText)
@@ -865,7 +865,7 @@ struct ListView: View {
                     try? ListActions.editLine(row, text: editText, home: editHome, on: listID, in: session)
                     editing = nil
                 }
-            if !isTasks, let homes = homes?.value, !homes.isEmpty {
+            if summary?.value?.takesHome == true, let homes = homes?.value, !homes.isEmpty {
                 Menu {
                     Button("No home") { editHome = nil }
                     ForEach(homes) { h in
