@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -436,5 +435,3 @@ func (s *Service) GuestClear(ctx context.Context, sc domain.Scope, credentialID 
 	s.changed(sc.HouseholdID, last)
 	return nil
 }
-
-var _ = fmt.Sprint

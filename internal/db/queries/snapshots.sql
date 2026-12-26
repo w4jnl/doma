@@ -16,12 +16,5 @@ SELECT * FROM snapshots WHERE household_id = ? AND seq = ?;
 -- name: LastSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM events WHERE household_id = ?;
 
--- name: CountEvents :one
-SELECT COUNT(*) FROM events WHERE household_id = ?;
-
 -- name: AllEvents :many
 SELECT * FROM events WHERE household_id = ? ORDER BY seq;
-
--- name: CountHouseholds :one
--- tenancy: root -- the instance gauge
-SELECT COUNT(*) FROM households;

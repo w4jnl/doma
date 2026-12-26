@@ -1,6 +1,6 @@
-# The iPhone app's tests on a Mac runner, only when something under app/ or what the apps read by path
-# (the fold fixture, the design tokens) changes: macOS minutes count ten times on a private
-# repository, so server PRs do not pay for them.
+# The iPhone app's tests on a Mac runner, when something under app/ changes or what the app
+# reads by path or talks to does: the fold fixture, the event schema, the design tokens, the
+# sync and API paths its live tests drive. Other server changes do not wait for a Mac.
 name: apps
 
 on:
@@ -9,7 +9,12 @@ on:
     paths:
       - 'app/**'
       - 'docs/fixtures/**'
-      - 'docs/design-system/**'
+      - 'docs/event-schema.json'
+      - 'docs/design-system/tokens.json'
+      - 'internal/http/sync/**'
+      - 'internal/http/api/**'
+      - 'internal/service/sync.go'
+      - 'internal/fold/**'
       - 'Makefile'
       - 'scripts/ui-test.sh'
       - '.github/workflows/apps.yml'
@@ -17,7 +22,12 @@ on:
     paths:
       - 'app/**'
       - 'docs/fixtures/**'
-      - 'docs/design-system/**'
+      - 'docs/event-schema.json'
+      - 'docs/design-system/tokens.json'
+      - 'internal/http/sync/**'
+      - 'internal/http/api/**'
+      - 'internal/service/sync.go'
+      - 'internal/fold/**'
       - 'Makefile'
       - 'scripts/ui-test.sh'
       - '.github/workflows/apps.yml'

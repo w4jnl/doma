@@ -5,8 +5,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/w4jnl/doma/internal/domain"
 )
 
 // MemStore is an in-memory Store for the fixture and property tests. It
@@ -422,4 +420,3 @@ func (m *MemStore) Tables() Tables {
 }
 
 var _ Store = (*MemStore)(nil)
-var _ = domain.HLC{}

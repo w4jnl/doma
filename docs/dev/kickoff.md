@@ -236,7 +236,7 @@ parked).
 
 ```
 Tasks lists are in. Next, the member web client with passkeys. Re-read CLAUDE.md, then in
-docs/design.md "Web: guest view, admin pages, later web client", the HTTP API's authentication
+docs/design.md "Web: guest view, admin pages, web client", the HTTP API's authentication
 table, the Security checklist and the credentials row of the data model; then the guest view's
 handlers and templates, which are the shape to follow.
 

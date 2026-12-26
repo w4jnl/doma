@@ -46,29 +46,6 @@ func (q *Queries) AllEvents(ctx context.Context, householdID string) ([]Event, e
 	return items, nil
 }
 
-const countEvents = `-- name: CountEvents :one
-SELECT COUNT(*) FROM events WHERE household_id = ?
-`
-
-func (q *Queries) CountEvents(ctx context.Context, householdID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEvents, householdID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countHouseholds = `-- name: CountHouseholds :one
-SELECT COUNT(*) FROM households
-`
-
-// tenancy: root -- the instance gauge
-func (q *Queries) CountHouseholds(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countHouseholds)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteSnapshot = `-- name: DeleteSnapshot :exec
 DELETE FROM snapshots WHERE household_id = ? AND seq = ?
 `

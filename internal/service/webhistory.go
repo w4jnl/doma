@@ -38,7 +38,6 @@ type WebCount struct {
 // that is now.
 type WebHistory struct {
 	Month  string
-	Title  string
 	Prev   string
 	Next   string
 	Total  int
@@ -129,7 +128,7 @@ func (s *Service) WebHistory(ctx context.Context, sc domain.Scope, month string)
 			}
 			at, _ = time.ParseInLocation(monthLayout, month, loc)
 		}
-		v.Month, v.Title = month, at.Format("January 2006")
+		v.Month = month
 		v.Prev = at.AddDate(0, -1, 0).Format(monthLayout)
 		if month < now {
 			v.Next = at.AddDate(0, 1, 0).Format(monthLayout)

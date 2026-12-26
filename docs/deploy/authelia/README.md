@@ -7,11 +7,11 @@ must work from a phone on mobile data without a browser sign-in.
 
 | Who opens it | Paths | Through Authelia |
 | --- | --- | --- |
-| the operator, in a browser | `/`, `/setup`, `/admin` and everything under it | yes |
+| the operator, in a browser | `/setup`, `/admin` and everything under it | yes |
 | a family member's phone browser, from an invite QR or link | `/i/…`, `/static/` | no |
 | a guest with no app | `/g/…`, `/static/` | no |
 | the apps | `/api/…`, `/sync/…`, `/photos/…`, `/cards/…` | no |
-| a family member's browser | `/app` and everything under it, which has its own sign-in | no |
+| a family member's browser | `/`, which sends it on, and `/app` and everything under it, which has its own sign-in | no |
 | probes and Prometheus | `/healthz`, `/readyz`, `/metrics` | no |
 
 `traefik.yaml` has the two routers: `doma-open` at a higher priority with the open paths and no

@@ -15,3 +15,6 @@ app/*/Local.xcconfig
 app/*/build/
 DerivedData/
 docs/deploy/authelia/.env
+# local helpers and what a failed snapshot comparison leaves behind
+internal/http/zz_*_test.go
+app/shared/Tests/Snapshots/*/actual/

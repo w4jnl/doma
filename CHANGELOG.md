@@ -6,6 +6,15 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **Behind Authelia, the front door is open.** The example's open router now carries `/`, which
+  only sends a browser on to `/app`; before, a member who typed the bare address met the
+  operator's sign-in.
+- **Housekeeping.** The release tarballs carry the licence, the notice, the restore script and
+  the Authelia example; `make clean` leaves the developer's `tmp/doma.toml` alone; the app's
+  tests also run when the sync path, the API, the fold or the event schema change; the spec,
+  the README and the security policy say what the code does (pushes carry words, three
+  switches for outbound calls, twenty-one tables, the packages that exist).
+
 - **The web client asks before what cannot be taken back.** Removing a member, a device, an
   invite or a guest link, sharing a personal list, removing a staple or a section, Arrived and
   Cancel on a trip, and Clear now ask once more in place; before, one click did it. A browser

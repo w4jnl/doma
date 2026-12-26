@@ -1,7 +1,8 @@
 # Security policy
 
 doma is a network service for one family or a few. It serves a sync endpoint to the family's
-iPhones and Macs, a web page to guests who were given a link, and admin pages to the operator.
+iPhones, a web client to members in a browser, a web page to guests who were given a link,
+and admin pages to the operator.
 The attack surface is small and named; what an attacker can reach, and what stands in the way:
 
 - **Device keys.** Every app request is signed with a key that never leaves the phone's
@@ -23,11 +24,13 @@ The attack surface is small and named; what an attacker can reach, and what stan
 - **The admin login** is argon2id with a `Secure, HttpOnly, SameSite=Lax` session cookie, CSRF
   double-submit on every form, a login rate limit and optional TOTP.
 - **Outbound.** The server makes no outbound connection except to APNs when `push.enabled` is
-  on and to the vision model the operator names when `vision.enabled` is on (an endpoint of
-  their own, or `api.anthropic.com` with `vision.provider = "anthropic"`), and none at all
-  with both off. The model is sent a picture and the names of the home's staples, nothing about
-  the people. No update check, no telemetry, no CDN; CI greps for dials outside the push and
-  vision packages.
+  on, to the vision model the operator names when `vision.enabled` is on (an endpoint of
+  their own, or `api.anthropic.com` with `vision.provider = "anthropic"`) and to logo.dev when
+  `logos.enabled` is on, and none at all with the three off. A push carries a member's name,
+  the list's name and what was added, through Apple, never for a personal list to anyone but
+  its person. The model is sent a picture and the names of the home's staples, nothing about
+  the people; logo.dev a shop's website or name, never a card's number. No update check, no
+  telemetry, no CDN; CI greps for dials outside the push, vision and logos packages.
 - **Secrets at rest.** The APNs key and the admin TOTP secret are encrypted under
   `secrets.key_file`. Back it up with the database.
 
@@ -48,7 +51,9 @@ You will get an answer within a week; fixes ship as a patch release with a note 
 
 - Terminate TLS at your proxy and set `server.base_url` to the public https address, so the
   admin cookie is `Secure` and invite and guest links are right.
-- Put no sign-in in front of doma: it authenticates every route itself, and invite and guest
-  links must open from a phone on mobile data.
+- Put no sign-in in front of the family's paths: doma authenticates every route itself, and
+  invite and guest links, the web client and the apps' paths must open from a phone on mobile
+  data. A proxy's own sign-in may stand in front of the admin pages only
+  (`docs/deploy/authelia/`).
 - Back up the database, the photos directory and `secret.key` together; `/admin/server` has
   *Back up now*.

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -755,5 +754,3 @@ func (h *Web) appProblem(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	h.fail(w, r, err)
 }
-
-var _ = fmt.Sprint

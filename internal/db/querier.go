@@ -18,9 +18,6 @@ type Querier interface {
 	// on the household's lists: nobody else adds to a personal one, and its adds are its person's own
 	CountAddedByOthersSince(ctx context.Context, arg CountAddedByOthersSinceParams) (int64, error)
 	CountDevices(ctx context.Context, householdID string) (int64, error)
-	CountEvents(ctx context.Context, householdID string) (int64, error)
-	// tenancy: root -- the instance gauge
-	CountHouseholds(ctx context.Context) (int64, error)
 	CountMembers(ctx context.Context, householdID string) (int64, error)
 	CountOwners(ctx context.Context, householdID string) (int64, error)
 	CredentialsForHousehold(ctx context.Context, householdID string) ([]Credential, error)
