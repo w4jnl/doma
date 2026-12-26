@@ -30,8 +30,7 @@ struct HistoryView: View {
     @State private var candidates: [Match] = []
     @FocusState private var fieldFocused: Bool
     /// The item whose Retire is armed in its row, and the task that disarms it.
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
 
     private var month: String {
         picked ?? months?.value.first?.month ?? Self.month(of: RelativeText.now())
@@ -178,7 +177,7 @@ struct HistoryView: View {
                 step(-1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .frame(width: Tokens.space5, height: Tokens.space5)
+                    .frame(width: Tokens.rowH, height: Tokens.rowH)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -195,7 +194,7 @@ struct HistoryView: View {
                 step(1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .frame(width: Tokens.space5, height: Tokens.space5)
+                    .frame(width: Tokens.rowH, height: Tokens.rowH)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -213,12 +212,12 @@ struct HistoryView: View {
     private func itemRow(_ item: PurchasedItem) -> some View {
         itemContent(item)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Retire", role: .destructive) { arm(item.itemID) }
-                    .tint(Tokens.out)
+                Button("Retire", role: .destructive) { arming.arm(item.itemID) }
+                    .tint(SwipeTint.remove)
                 Button("Merge into…") { startMerge(item) }
-                    .tint(Tokens.inkMuted)
+                    .tint(SwipeTint.quiet)
                 Button("Rename") { startRename(item) }
-                    .tint(Tokens.accent)
+                    .tint(SwipeTint.edit)
             }
     }
 
@@ -232,20 +231,10 @@ struct HistoryView: View {
                     .foregroundStyle(Tokens.inkMuted)
             }
             Spacer(minLength: Tokens.space2)
-            if arming == item.itemID {
-                Button {
-                    arming = nil
-                    disarm?.cancel()
+            if arming.armed == item.itemID {
+                ArmedPill(title: "Really retire?", arming: arming) {
                     try? HomeActions.retireItem(item.itemID, in: session)
-                } label: {
-                    Text("Really retire?")
-                        .font(.footnote)
-                        .foregroundStyle(Tokens.onOut)
-                        .padding(.horizontal, Tokens.space2)
-                        .padding(.vertical, Tokens.space1)
-                        .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
                 }
-                .buttonStyle(.borderless)
                 .accessibilityIdentifier("retire-" + item.name)
             } else {
                 Text(item.totals.map(\.text).joined(separator: ", "))
@@ -265,17 +254,9 @@ struct HistoryView: View {
 
     // MARK: Tidying
 
-    private func arm(_ id: String) {
-        arming = id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == id { arming = nil }
-        }
-    }
 
     private func startRename(_ item: PurchasedItem) {
-        arming = nil
+        arming.cancel()
         merging = nil
         renameText = item.name
         renaming = item.itemID
@@ -283,7 +264,7 @@ struct HistoryView: View {
     }
 
     private func startMerge(_ item: PurchasedItem) {
-        arming = nil
+        arming.cancel()
         renaming = nil
         mergeText = ""
         candidates = []

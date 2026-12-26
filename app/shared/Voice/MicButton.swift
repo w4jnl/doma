@@ -57,10 +57,10 @@ struct MicButton: View {
             .font(.body)
             .frame(height: 20)
             Text(language.short)
-                .font(Tokens.mono(fixed: 9, bold: true))
+                .font(Tokens.mono(.caption2, bold: true))
                 .foregroundStyle(Tokens.inkMuted)
         }
-        .frame(width: Tokens.rowH, height: Self.height)
+        .frame(minWidth: Tokens.rowH, minHeight: Self.height)
         .contentShape(Rectangle())
     }
 

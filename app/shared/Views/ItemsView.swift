@@ -14,6 +14,15 @@ struct ItemsView: View {
         let key = Norm.name(search)
         let shown = key.isEmpty ? all : all.filter { Norm.name($0.name).contains(key) }
         List {
+            if shown.isEmpty, !key.isEmpty {
+                // a search that finds nothing says so
+                HelpLine(text: "No item by that name.")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Tokens.space5)
+                    .listRowBackground(Tokens.ground)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("no-items")
+            }
             ForEach(shown) { item in
                 TidyRow(itemID: item.itemID, name: item.name) { armed in
                     VStack(alignment: .leading, spacing: 2) {
