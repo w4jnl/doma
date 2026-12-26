@@ -29,14 +29,15 @@
     <h2>{{t "New list"}}</h2>
     <form method="post" action="{{$base}}/lists" class="dm-newlist">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label class="dm-field"><span>{{t "Name"}}</span><input class="dm-input" name="name" required maxlength="200" autocomplete="off"></label>
+      <label class="dm-field"><span>{{t "Name"}}</span><input class="dm-input" name="name" value="{{.Posted.Get "name"}}" required maxlength="200" autocomplete="off"></label>
+      {{$me := eq (.Posted.Get "who") "me"}}{{$tasks := eq (.Posted.Get "what") "tasks"}}
       <fieldset class="dm-choice"><legend>{{t "Who sees it"}}</legend>
-        <label><input type="radio" name="who" value="household" checked> {{t "Household"}}</label>
-        <label><input type="radio" name="who" value="me"> {{t "Just me"}}</label>
+        <label><input type="radio" name="who" value="household"{{if not $me}} checked{{end}}> {{t "Household"}}</label>
+        <label><input type="radio" name="who" value="me"{{if $me}} checked{{end}}> {{t "Just me"}}</label>
       </fieldset>
       <fieldset class="dm-choice"><legend>{{t "What goes on it"}}</legend>
-        <label><input type="radio" name="what" value="shopping" checked> {{t "Shopping"}}</label>
-        <label><input type="radio" name="what" value="tasks"> {{t "Tasks"}}</label>
+        <label><input type="radio" name="what" value="shopping"{{if not $tasks}} checked{{end}}> {{t "Shopping"}}</label>
+        <label><input type="radio" name="what" value="tasks"{{if $tasks}} checked{{end}}> {{t "Tasks"}}</label>
       </fieldset>
       <button class="dm-button" type="submit">{{t "Create list"}}</button>
     </form>

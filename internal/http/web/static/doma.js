@@ -23,6 +23,10 @@
     var tell = function () {
       // a row being edited is not pulled from under the person; the save reads the rows again
       if (document.querySelector('[data-editing]')) return;
+      // nor is a page whose field is being typed in: it catches up at the next change
+      var at = document.activeElement;
+      var page = document.getElementById('page');
+      if (page && page.hasAttribute('hx-get') && at && page.contains(at) && /^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName)) return;
       document.body.dispatchEvent(new Event('doma:changed'));
     };
     var open = function () {

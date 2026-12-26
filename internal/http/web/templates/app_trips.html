@@ -20,10 +20,10 @@
     <h2>{{t "Plan a trip"}}</h2>
     <form method="post" action="{{$base}}/trips" class="dm-inline-form">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label class="dm-field"><span>{{t "From"}}</span><select class="dm-input" name="from">{{range .Data.Homes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-      <label class="dm-field"><span>{{t "To"}}</span><select class="dm-input" name="to">{{range $i, $h := .Data.Homes}}<option value="{{$h.ID}}"{{if eq $i 1}} selected{{end}}>{{$h.Name}}</option>{{end}}</select></label>
-      <label class="dm-field"><span>{{t "Day"}}</span><input class="dm-input" type="date" name="date" value="{{.Data.Today}}" required></label>
-      <label class="dm-field"><span>{{t "List"}}</span><select class="dm-input" name="list">{{range .Data.Lists}}<option value="{{.ID}}"{{if .Default}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="dm-field"><span>{{t "From"}}</span>{{$from := .Posted.Get "from"}}{{$to := .Posted.Get "to"}}{{$day := .Posted.Get "date"}}{{$on := .Posted.Get "list"}}<select class="dm-input" name="from">{{range .Data.Homes}}<option value="{{.ID}}"{{if eq .ID $from}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="dm-field"><span>{{t "To"}}</span><select class="dm-input" name="to">{{range $i, $h := .Data.Homes}}<option value="{{$h.ID}}"{{if $to}}{{if eq $h.ID $to}} selected{{end}}{{else if eq $i 1}} selected{{end}}>{{$h.Name}}</option>{{end}}</select></label>
+      <label class="dm-field"><span>{{t "Day"}}</span><input class="dm-input" type="date" name="date" value="{{if $day}}{{$day}}{{else}}{{.Data.Today}}{{end}}" required></label>
+      <label class="dm-field"><span>{{t "List"}}</span><select class="dm-input" name="list">{{range .Data.Lists}}<option value="{{.ID}}"{{if $on}}{{if eq .ID $on}} selected{{end}}{{else if .Default}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
       <button class="dm-button" type="submit">{{t "Plan"}}</button>
     </form>
   </section>

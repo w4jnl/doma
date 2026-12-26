@@ -37,7 +37,7 @@
     {{if and .Data.Homes .Data.Lists}}
     <form method="post" action="{{$base}}/family/guests" class="dm-inline-form">
       <input type="hidden" name="_csrf" value="{{$csrf}}">
-      <label class="dm-field"><span>{{t "Who"}}</span><input class="dm-input" name="label" placeholder="{{t "the cleaner"}}" required maxlength="64"></label>
+      <label class="dm-field"><span>{{t "Who"}}</span><input class="dm-input" name="label" placeholder="{{t "the cleaner"}}" value="{{.Posted.Get "label"}}" required maxlength="64"></label>
       <label class="dm-field"><span>{{t "Home"}}</span><select class="dm-input" name="home">{{range .Data.Homes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
       <label class="dm-field"><span>{{t "List"}}</span><select class="dm-input" name="list">{{range .Data.Lists}}<option value="{{.ID}}"{{if .Default}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
       <button class="dm-button" type="submit">{{t "Make a link"}}</button>

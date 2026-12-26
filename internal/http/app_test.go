@@ -988,3 +988,48 @@ func TestWebClientAsksTwiceAndKeepsWhatWasTyped(t *testing.T) {
 		t.Errorf("Cancel armed: %s", body)
 	}
 }
+
+// A form that is refused comes back holding what it was given.
+func TestARefusedFormKeepsWhatItWasGiven(t *testing.T) {
+	s := newSuite(t)
+	b, csrf := signInByPhone(t, s, s.a.owner)
+	base := "/app/h/" + s.a.id
+	long := strings.Repeat("n", 201)
+	res, body := b.form(base+"/lists", url.Values{"_csrf": {csrf}, "name": {long}, "who": {"me"}, "what": {"tasks"}})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `value="`+long+`"`) {
+		t.Fatalf("a list name too long: %d", res.StatusCode)
+	}
+	if !strings.Contains(body, `value="me" checked`) || !strings.Contains(body, `value="tasks" checked`) {
+		t.Errorf("the choices were reset: %s", body)
+	}
+	res, body = b.form(base+"/homes", url.Values{"_csrf": {csrf}, "name": {long}})
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `value="`+long+`"`) {
+		t.Errorf("a home name too long: %d", res.StatusCode)
+	}
+}
+
+// A flag nobody has looked at for longer than the household's staleness
+// reads as unknown on the home's page, and as it was set before that.
+func TestAFlagFadesToUnknown(t *testing.T) {
+	s := newSuite(t)
+	b, csrf := signInByPhone(t, s, s.a.owner)
+	home := "/app/h/" + s.a.id + "/home/" + s.a.home
+	post := func(path string, v url.Values) {
+		v.Set("_csrf", csrf)
+		b.form(path, v)
+	}
+	post(home+"/staples", url.Values{"text": {"zout"}})
+	_, body := b.get(home)
+	m := regexp.MustCompile(`/flag/([A-Za-z0-9]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no flag control: %s", body)
+	}
+	post(home+"/flag/"+m[1], url.Values{"state": {"have"}})
+	if _, body := b.get(home); !strings.Contains(body, `dm-flag dm-flag-have`) {
+		t.Fatalf("the flag just set: %s", body)
+	}
+	s.svc.SetClock(func() time.Time { return time.Now().Add(61 * 24 * time.Hour) })
+	if _, body := b.get(home); !strings.Contains(body, `dm-flag dm-flag-unknown`) || strings.Contains(body, `dm-flag dm-flag-have`) {
+		t.Errorf("sixty-one days on the flag still reads as set: %s", body)
+	}
+}

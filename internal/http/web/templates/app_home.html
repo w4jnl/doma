@@ -9,8 +9,8 @@
     <h2>{{t "Staples"}}</h2>
     <form method="post" action="{{$page}}/staples" class="dm-add dm-addbar">
       <input type="hidden" name="_csrf" value="{{$csrf}}">
-      <input class="dm-input" name="text" placeholder="{{t "Add a staple"}}" aria-label="{{t "Add a staple"}}" required maxlength="200" autocomplete="off">
-      {{if .Data.Sections}}<select class="dm-input dm-select" name="section" aria-label="{{t "Section"}}"><option value="">{{t "No section"}}</option>{{range .Data.Sections}}<option>{{.}}</option>{{end}}</select>{{end}}
+      <input class="dm-input" name="text" placeholder="{{t "Add a staple"}}" aria-label="{{t "Add a staple"}}" value="{{.Posted.Get "text"}}" required maxlength="200" autocomplete="off">
+      {{if .Data.Sections}}{{$sec := .Posted.Get "section"}}<select class="dm-input dm-select" name="section" aria-label="{{t "Section"}}"><option value="">{{t "No section"}}</option>{{range .Data.Sections}}<option{{if eq . $sec}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}
       <button class="dm-button" type="submit">{{t "Add"}}</button>
     </form>
     {{if .Data.View.Staples}}

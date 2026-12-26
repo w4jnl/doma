@@ -6,6 +6,12 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **Every page of the web client hears the household change.** A home, a trip, History and
+  Family read themselves again when someone changes something elsewhere, as a list already
+  did; a page whose field you are typing in waits.
+- **A form that is refused keeps what you gave it.** A new list, a new home, a staple, a trip
+  and a guest link came back empty after a refusal; they now come back as you left them.
+
 - **After a restore, phones hear again.** A phone that had synced past the backup held a
   cursor ahead of the restored log and silently missed what followed. The server now says
   where its log ends and starts such a phone there. The app's part, sending again what it

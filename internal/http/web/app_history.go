@@ -35,7 +35,7 @@ func (h *Web) appHistory(w http.ResponseWriter, r *http.Request, sess *auth.Sess
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = historyData{Base: "/app/h/" + sc.HouseholdID, View: view}
 	h.render(w, http.StatusOK, "app_history", p)
 }
@@ -79,7 +79,7 @@ func (h *Web) renderItems(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = d
 	h.render(w, status, "app_items", p)
 }
