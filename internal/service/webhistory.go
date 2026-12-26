@@ -294,7 +294,7 @@ func (s *Service) WebRenameItem(ctx context.Context, sc domain.Scope, credential
 	if name == "" || len(name) > 200 {
 		return domain.Invalid("name", "give the item a name")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		it, err := liveItem(ctx, q, sc, itemID)
 		if err != nil {
 			return nil, err
@@ -302,7 +302,7 @@ func (s *Service) WebRenameItem(ctx context.Context, sc domain.Scope, credential
 		if it.Name == name {
 			return nil, nil
 		}
-		return []fold.Event{s.guestEvent(sc, "item.renamed", map[string]any{"item_id": itemID, "name": name})}, nil
+		return []fold.Event{s.eventAs(sc, "item.renamed", map[string]any{"item_id": itemID, "name": name})}, nil
 	})
 }
 
@@ -316,7 +316,7 @@ func (s *Service) WebMergeItem(ctx context.Context, sc domain.Scope, credentialI
 	if norm == "" {
 		return domain.Invalid("into", "type the name of the item to keep")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := liveItem(ctx, q, sc, dropID); err != nil {
 			return nil, err
 		}
@@ -326,7 +326,7 @@ func (s *Service) WebMergeItem(ctx context.Context, sc domain.Scope, credentialI
 		}
 		for _, it := range items {
 			if it.ID != dropID && it.MergedInto == nil && it.ArchivedAt == nil && it.NormName != nil && *it.NormName == norm {
-				return []fold.Event{s.guestEvent(sc, "item.merged", map[string]any{"keep_id": it.ID, "drop_id": dropID})}, nil
+				return []fold.Event{s.eventAs(sc, "item.merged", map[string]any{"keep_id": it.ID, "drop_id": dropID})}, nil
 			}
 		}
 		return nil, domain.Invalid("into", "no other item is called that")
@@ -339,10 +339,10 @@ func (s *Service) WebRetireItem(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := liveItem(ctx, q, sc, itemID); err != nil {
 			return nil, err
 		}
-		return []fold.Event{s.guestEvent(sc, "item.archived", map[string]any{"item_id": itemID})}, nil
+		return []fold.Event{s.eventAs(sc, "item.archived", map[string]any{"item_id": itemID})}, nil
 	})
 }

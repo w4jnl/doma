@@ -326,44 +326,29 @@ func (s *Service) WebEdit(ctx context.Context, sc domain.Scope, credentialID, li
 	if parsed.Name == "" || len(parsed.Name) > 200 {
 		return domain.Invalid("text", "type what to get")
 	}
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := s.webList(ctx, q, sc, listID); err != nil {
-			return err
+			return nil, err
 		}
-		rows, err := foldsql.New(ctx, q, sc.HouseholdID).Entries(listID, nil)
+		e, err := openEntry(ctx, q, sc, listID, entryID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, e := range rows {
-			if e.ID != entryID || e.ClearedHLC != nil {
-				continue
-			}
-			var evs []fold.Event
-			it, err := q.GetItem(ctx, db.GetItemParams{HouseholdID: sc.HouseholdID, ID: e.ItemID})
-			if err != nil {
-				return notFound(err)
-			}
-			if it.Name != parsed.Name {
-				evs = append(evs, s.guestEvent(sc, "item.renamed", map[string]any{"item_id": e.ItemID, "name": parsed.Name}))
-			}
-			payload := map[string]any{"list_id": listID, "item_id": e.ItemID, "note": parsed.Note, "qty": nil, "unit": nil}
-			if parsed.Qty != nil {
-				payload["qty"] = *parsed.Qty
-				payload["unit"] = parsed.Unit
-			}
-			evs = append(evs, s.guestEvent(sc, "entry.edited", payload))
-			seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, evs)
-			last = seq
-			return err
+		var evs []fold.Event
+		it, err := q.GetItem(ctx, db.GetItemParams{HouseholdID: sc.HouseholdID, ID: e.ItemID})
+		if err != nil {
+			return nil, notFound(err)
 		}
-		return domain.ErrNotFound
+		if it.Name != parsed.Name {
+			evs = append(evs, s.eventAs(sc, "item.renamed", map[string]any{"item_id": e.ItemID, "name": parsed.Name}))
+		}
+		payload := map[string]any{"list_id": listID, "item_id": e.ItemID, "note": parsed.Note, "qty": nil, "unit": nil}
+		if parsed.Qty != nil {
+			payload["qty"] = *parsed.Qty
+			payload["unit"] = parsed.Unit
+		}
+		return append(evs, s.eventAs(sc, "entry.edited", payload)), nil
 	})
-	if err != nil {
-		return err
-	}
-	s.changed(sc.HouseholdID, last)
-	return nil
 }
 
 // WebList reads one list with its rows; another person's list is ErrNotFound.
@@ -435,12 +420,7 @@ func (s *Service) WebAdd(ctx context.Context, sc domain.Scope, credentialID, lis
 
 // WebToggle strikes an open entry or puts it back.
 func (s *Service) WebToggle(ctx context.Context, sc domain.Scope, credentialID, listID, entryID string) error {
-	return s.webEntryEvent(ctx, sc, credentialID, listID, entryID, func(e fold.Entry) string {
-		if e.CheckedHLC != nil {
-			return "entry.unchecked"
-		}
-		return "entry.checked"
-	})
+	return s.webEntryEvent(ctx, sc, credentialID, listID, entryID, toggleKind)
 }
 
 // WebRemove takes an open entry off the list as not needed.
@@ -452,31 +432,12 @@ func (s *Service) webEntryEvent(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := s.webList(ctx, q, sc, listID); err != nil {
-			return err
+			return nil, err
 		}
-		rows, err := foldsql.New(ctx, q, sc.HouseholdID).Entries(listID, nil)
-		if err != nil {
-			return err
-		}
-		for _, e := range rows {
-			if e.ID != entryID || e.ClearedHLC != nil {
-				continue
-			}
-			ev := s.guestEvent(sc, kind(e), map[string]any{"list_id": listID, "item_id": e.ItemID})
-			seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, []fold.Event{ev})
-			last = seq
-			return err
-		}
-		return domain.ErrNotFound
+		return s.entryEvent(ctx, q, sc, listID, entryID, kind)
 	})
-	if err != nil {
-		return err
-	}
-	s.changed(sc.HouseholdID, last)
-	return nil
 }
 
 // WebClear removes the struck entries of the list.
@@ -484,21 +445,12 @@ func (s *Service) WebClear(ctx context.Context, sc domain.Scope, credentialID, l
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := s.webList(ctx, q, sc, listID); err != nil {
-			return err
+			return nil, err
 		}
-		ev := s.guestEvent(sc, "entry.cleared", map[string]any{"list_id": listID, "before_hlc": s.clock.Next().String()})
-		seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, []fold.Event{ev})
-		last = seq
-		return err
+		return []fold.Event{s.clearEvent(sc, listID)}, nil
 	})
-	if err != nil {
-		return err
-	}
-	s.changed(sc.HouseholdID, last)
-	return nil
 }
 
 // listColours are the six list colours of the design system, in order.
@@ -536,17 +488,9 @@ func (s *Service) WebCreateList(ctx context.Context, sc domain.Scope, credential
 	if tasks {
 		payload["kind"] = "tasks"
 	}
-	var last int64
-	err = s.db.Tx(ctx, func(q *db.Queries) error {
-		seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, []fold.Event{s.guestEvent(sc, "list.created", payload)})
-		last = seq
-		return err
+	return id, s.record(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+		return []fold.Event{s.eventAs(sc, "list.created", payload)}, nil
 	})
-	if err != nil {
-		return "", err
-	}
-	s.changed(sc.HouseholdID, last)
-	return id, nil
 }
 
 // Vouching: a browser shows a code, the member's phone scans it and tells

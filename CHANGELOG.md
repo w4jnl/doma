@@ -6,6 +6,10 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **One way to write from a page.** The web client and the guest view appended events in
+  eight hand-written copies of the same steps; they now share one, with one strike and one
+  clear between them. Nothing a person sees changes.
+
 - **Behind Authelia, the front door is open.** The example's open router now carries `/`, which
   only sends a browser on to `/app`; before, a member who typed the bare address met the
   operator's sign-in.
