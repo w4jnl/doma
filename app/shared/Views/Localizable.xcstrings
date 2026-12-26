@@ -1,22 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "%@ %@": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ %2$@"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ %2$@"
-          }
-        }
-      }
-    },
     "%@ speech is not available on this device": {
       "localizations": {
         "nl": {
@@ -92,7 +76,35 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@, %2$lld na spravenie, %3$lld nových"
+            "value": "%1$@, %2$lld na spravenie, %#@new@"
+          },
+          "substitutions": {
+            "new": {
+              "argNum": 3,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nové"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nová"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nových"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -109,6 +121,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, %2$lld na kúpu"
+          }
+        }
+      }
+    },
+    "%@, %lld to get, %lld new": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$lld te halen, %3$lld nieuw"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$lld na kúpu, %#@new@"
+          },
+          "substitutions": {
+            "new": {
+              "argNum": 3,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nové"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nová"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg nových"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -138,9 +194,27 @@
           }
         },
         "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld kúpených"
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld kúpené"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld kúpená"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld kúpených"
+                }
+              }
+            }
           }
         }
       }
@@ -154,9 +228,27 @@
           }
         },
         "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld dní"
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dňoch"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dni"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dňoch"
+                }
+              }
+            }
           }
         }
       }
@@ -202,9 +294,27 @@
           }
         },
         "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld chýba"
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld chýbajú"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld chýba"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld chýba"
+                }
+              }
+            }
           }
         }
       }
@@ -305,22 +415,6 @@
         }
       }
     },
-    "%lld to do, %lld new": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld te doen, %2$lld nieuw"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld na spravenie, %2$lld nových"
-          }
-        }
-      }
-    },
     "%lld to get": {
       "localizations": {
         "nl": {
@@ -369,6 +463,22 @@
         }
       }
     },
+    "1 month": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 maand"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 mesiaci"
+          }
+        }
+      }
+    },
     "1 second": {
       "localizations": {
         "nl": {
@@ -401,6 +511,22 @@
         }
       }
     },
+    "2 months": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 maanden"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 mesiacoch"
+          }
+        }
+      }
+    },
     "2 seconds": {
       "localizations": {
         "nl": {
@@ -417,6 +543,22 @@
         }
       }
     },
+    "2 weeks": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 weken"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 týždňoch"
+          }
+        }
+      }
+    },
     "24 hours": {
       "localizations": {
         "nl": {
@@ -429,6 +571,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "24 hodinách"
+          }
+        }
+      }
+    },
+    "3 months": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 maanden"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 mesiacoch"
           }
         }
       }
@@ -461,6 +619,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "5 minútach"
+          }
+        }
+      }
+    },
+    "6 months": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 maanden"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 mesiacoch"
           }
         }
       }
@@ -557,6 +731,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Správa, keď niekto iný pridá niečo do zoznamu alebo ho vyčistí, najviac raz za dve minúty. Nikdy za to, čo si urobil sám."
+          }
+        }
+      }
+    },
+    "A year": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "een jaar"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "roku"
           }
         }
       }
@@ -769,22 +959,6 @@
         }
       }
     },
-    "All homes": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle huizen"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Všetky domovy"
-          }
-        }
-      }
-    },
     "All items": {
       "localizations": {
         "nl": {
@@ -925,6 +1099,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spýtať sa znova po"
+          }
+        }
+      }
+    },
+    "Asking the family's doma who is in the family.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De doma van het gezin wordt gevraagd wie erbij hoort."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pýtame sa rodinného doma, kto patrí do rodiny."
           }
         }
       }
@@ -1073,22 +1263,6 @@
         }
       }
     },
-    "Choose a list": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kies een lijst"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vyber zoznam"
-          }
-        }
-      }
-    },
     "Clear": {
       "localizations": {
         "nl": {
@@ -1121,18 +1295,18 @@
         }
       }
     },
-    "Colour": {
+    "Copy": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kleur"
+            "value": "Kopieer"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Farba"
+            "value": "Kopírovať"
           }
         }
       }
@@ -1249,6 +1423,22 @@
         }
       }
     },
+    "Done: %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedaan: %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hotovo: %@"
+          }
+        }
+      }
+    },
     "Edit": {
       "localizations": {
         "nl": {
@@ -1308,7 +1498,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID alebo kód, keď sa do domy vrátiš po takom čase."
+            "value": "Face ID alebo kód, keď sa do doma vrátiš po takom čase."
           }
         }
       }
@@ -1345,6 +1535,22 @@
         }
       }
     },
+    "Fetching your family's lists.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De lijsten van je gezin worden opgehaald."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Načítavajú sa zoznamy tvojej rodiny."
+          }
+        }
+      }
+    },
     "Flags": {
       "localizations": {
         "nl": {
@@ -1357,22 +1563,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Značky"
-          }
-        }
-      }
-    },
-    "For a home": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voor een huis"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pre domov"
           }
         }
       }
@@ -1469,6 +1659,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mám to"
+          }
+        }
+      }
+    },
+    "Got: %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehaald: %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máme: %@"
           }
         }
       }
@@ -1804,7 +2010,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Najprv sa pridajte k tejto dome, potom naskenujte kód z prehliadača."
+            "value": "Najprv sa pridaj k tomuto doma, potom naskenuj kód z prehliadača."
           }
         }
       }
@@ -1985,6 +2191,38 @@
         }
       }
     },
+    "Lock with Touch ID": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergrendelen met Touch ID"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknúť pomocou Touch ID"
+          }
+        }
+      }
+    },
+    "Lock with the passcode": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergrendelen met de toegangscode"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknúť kódom"
+          }
+        }
+      }
+    },
     "Make a staple": {
       "localizations": {
         "nl": {
@@ -2065,22 +2303,6 @@
         }
       }
     },
-    "Merge with…": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Samenvoegen met…"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zlúčiť s…"
-          }
-        }
-      }
-    },
     "More": {
       "localizations": {
         "nl": {
@@ -2113,6 +2335,22 @@
         }
       }
     },
+    "Move down": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omlaag"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posunúť nižšie"
+          }
+        }
+      }
+    },
     "Move to": {
       "localizations": {
         "nl": {
@@ -2125,6 +2363,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Presunúť do"
+          }
+        }
+      }
+    },
+    "Move up": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omhoog"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posunúť vyššie"
           }
         }
       }
@@ -2284,7 +2538,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zatiaľ žiadne karty. Pridajte prvú cez +."
+            "value": "Zatiaľ žiadne karty. Pridaj prvú cez +."
           }
         }
       }
@@ -2305,6 +2559,22 @@
         }
       }
     },
+    "No item by that name.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen artikel met die naam."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Žiadna položka s takým názvom."
+          }
+        }
+      }
+    },
     "No picture of this spot yet. Take one before you leave.": {
       "localizations": {
         "nl": {
@@ -2317,6 +2587,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toto miesto ešte nemá fotku. Odfoť ho, kým odídeš."
+          }
+        }
+      }
+    },
+    "No picture was taken. Try again.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er is geen foto gemaakt. Probeer het opnieuw."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotka sa neurobila. Skús to znova."
           }
         }
       }
@@ -2636,7 +2922,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Namierte fotoaparát na čiarový kód karty."
+            "value": "Namier kameru na čiarový kód karty."
           }
         }
       }
@@ -2689,6 +2975,22 @@
         }
       }
     },
+    "Put back: %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruggezet: %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrátené: %@"
+          }
+        }
+      }
+    },
     "Really archive?": {
       "localizations": {
         "nl": {
@@ -2701,6 +3003,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Naozaj archivovať?"
+          }
+        }
+      }
+    },
+    "Really arrived?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Echt aangekomen?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naozaj sme prišli?"
           }
         }
       }
@@ -2813,6 +3131,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Naozaj zrušiť?"
+          }
+        }
+      }
+    },
+    "Really share?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Echt delen?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naozaj zdieľať?"
           }
         }
       }
@@ -2956,23 +3290,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Naskenujte pozvánku od vlastníka alebo kód, ktorým sa prihlasuje prehliadač."
-          }
-        }
-      }
-    },
-    "Scan the invite the owner shows you.": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan de uitnodiging die de eigenaar je laat zien."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naskenuj pozvánku, ktorú ti ukáže vlastník."
+            "value": "Naskenuj pozvánku od vlastníka alebo kód, ktorým sa prihlasuje prehliadač."
           }
         }
       }
@@ -2989,6 +3307,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Naskenuj pozvánku svojej rodiny."
+          }
+        }
+      }
+    },
+    "Set a passcode on this phone first. doma unlocks with it.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel eerst een toegangscode in op deze telefoon. doma ontgrendelt daarmee."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najprv si v tomto telefóne nastav kód. doma sa ním odomyká."
           }
         }
       }
@@ -3053,22 +3387,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zdieľať s rodinou"
-          }
-        }
-      }
-    },
-    "Shared": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gedeeld"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zdieľané"
           }
         }
       }
@@ -3217,22 +3535,6 @@
         }
       }
     },
-    "Spot": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plek"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Miesto"
-          }
-        }
-      }
-    },
     "Spots": {
       "localizations": {
         "nl": {
@@ -3245,22 +3547,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Miesta"
-          }
-        }
-      }
-    },
-    "Staple": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Basisartikel"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zásoba"
           }
         }
       }
@@ -3452,7 +3738,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ťuknite znova na vrátenie"
+            "value": "Ťukni znova na vrátenie"
           }
         }
       }
@@ -3468,7 +3754,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ťuknite znova na odškrtnutie"
+            "value": "Ťukni znova na odškrtnutie"
           }
         }
       }
@@ -3516,7 +3802,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ten kód už neplatí. Obnovte stránku v prehliadači a naskenujte znova."
+            "value": "Ten kód už neplatí. Obnov stránku v prehliadači a naskenuj znova."
           }
         }
       }
@@ -3548,7 +3834,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "To nie je pozvánka. Vypýtajte si odkaz alebo kód znova."
+            "value": "To nie je pozvánka. Vypýtaj si odkaz alebo kód znova."
           }
         }
       }
@@ -3580,23 +3866,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prehliadač je prihlásený. Vráťte sa doň."
-          }
-        }
-      }
-    },
-    "The family's cards": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De kaarten van het gezin"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Karty rodiny"
+            "value": "Prehliadač je prihlásený. Vráť sa doň."
           }
         }
       }
@@ -3613,6 +3883,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hosť vidí, čo v tom domove chýba, a ten zoznam, 7 dní."
+          }
+        }
+      }
+    },
+    "The passcode, when you come back to doma after that long away.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De toegangscode, als je na zo lang weg terugkomt in doma."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kód, keď sa do doma vrátiš po takom čase."
           }
         }
       }
@@ -3644,7 +3930,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento kód sa nedá nakresliť; ukážte číslo."
+            "value": "Tento kód sa nedá nakresliť; ukáž číslo."
           }
         }
       }
@@ -3686,13 +3972,13 @@
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dit apparaat is zijn sleutel tot de doma van de familie kwijt. Voeg het opnieuw toe via Instellingen op je telefoon."
+            "value": "Dit apparaat is zijn sleutel tot de doma van het gezin kwijt. Voeg het opnieuw toe via Instellingen op je telefoon."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toto zariadenie stratilo svoj kľúč k rodinnej dome. Pridaj ho znova cez Nastavenia v telefóne."
+            "value": "Toto zariadenie stratilo svoj kľúč k rodinnému doma. Pridaj ho znova cez Nastavenia v telefóne."
           }
         }
       }
@@ -3741,6 +4027,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Priveľa požiadaviek. Skús to o chvíľu."
+          }
+        }
+      }
+    },
+    "Touch ID, or the passcode, when you come back to doma after that long away.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch ID, of de toegangscode, als je na zo lang weg terugkomt in doma."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch ID alebo kód, keď sa do doma vrátiš po takom čase."
           }
         }
       }
@@ -3804,7 +4106,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Napíšte, čo treba spraviť. Return to pridá."
+            "value": "Napíš, čo treba spraviť. Enter to pridá."
           }
         }
       }
@@ -3852,7 +4154,7 @@
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Odomknúť domu"
+            "value": "Odomknúť doma"
           }
         }
       }
@@ -3917,22 +4219,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Platí raz, jeden deň. Pridá ti zariadenie."
-          }
-        }
-      }
-    },
-    "Version": {
-      "localizations": {
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Versie"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verzia"
           }
         }
       }
@@ -4145,18 +4431,18 @@
         }
       }
     },
-    "checked, %@ %@": {
+    "checked": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "afgevinkt, %1$@ %2$@"
+            "value": "afgevinkt"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "odškrtnuté, %1$@ %2$@"
+            "value": "odškrtnuté"
           }
         }
       }
@@ -4225,6 +4511,22 @@
         }
       }
     },
+    "doma may not use the camera: allow it in Settings": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma mag de camera niet gebruiken: sta het toe in Instellingen"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma nesmie používať kameru: povoľ to v Nastaveniach"
+          }
+        }
+      }
+    },
     "doma may not use the microphone: allow it in Settings": {
       "localizations": {
         "nl": {
@@ -4241,6 +4543,22 @@
         }
       }
     },
+    "doma, version %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma, versie %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma, verzia %@"
+          }
+        }
+      }
+    },
     "expires": {
       "localizations": {
         "nl": {
@@ -4253,6 +4571,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "vyprší"
+          }
+        }
+      }
+    },
+    "got by %@": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gehaald door %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kúpené, %@"
           }
         }
       }
@@ -4561,18 +4895,18 @@
         }
       }
     },
-    "this one": {
+    "this device": {
       "localizations": {
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "deze"
+            "value": "dit apparaat"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "toto"
+            "value": "toto zariadenie"
           }
         }
       }

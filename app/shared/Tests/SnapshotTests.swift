@@ -1,7 +1,6 @@
 // Every screen as a picture, light and dark at two Dynamic Type sizes, against the PNGs under
-// Snapshots/<platform>. make snapshots records them (tmp/record-snapshots); make mac-test and
-// make ios-test compare, allowing one pixel in a hundred to differ for the renderer's own
-// drift. The data is seeded, and "now" is pinned, so a picture does not change with the day.
+// Snapshots/ios. make snapshots records them (tmp/record-snapshots); make ios-test compares,
+// allowing one pixel in a hundred to differ for the renderer's own drift. The data is seeded, and "now" is pinned, so a picture does not change with the day.
 // A recording notes the OS it was made on (recorded.json); on another major version the
 // comparison is skipped, because glass, forms and type render differently there and a diff
 // would say nothing about the app.
