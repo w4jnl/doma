@@ -2545,6 +2545,22 @@
         }
       }
     },
+    "Only if it is the screen in front of you.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen als het het scherm is waar je nu voor zit."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iba ak je to obrazovka, ktorú máš pred sebou."
+          }
+        }
+      }
+    },
     "Paste a link": {
       "localizations": {
         "nl": {
@@ -3101,6 +3117,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ukáž kód svojmu novému telefónu; pripojí sa ako ty."
+          }
+        }
+      }
+    },
+    "Sign in a browser on %@ as %@?": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Een browser op %1$@ aanmelden als %2$@?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prihlásiť prehliadač na %1$@ ako %2$@?"
           }
         }
       }

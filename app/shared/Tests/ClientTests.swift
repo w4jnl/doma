@@ -133,6 +133,15 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(InviteLink("http://localhost:8086/i/abcdefghijklmnopqrstuv")?.server, URL(string: "http://localhost:8086"))
         XCTAssertEqual(InviteLink("doma://invite#abcdefghijklmnopqrstuv"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
         XCTAssertEqual(InviteLink("  abcdefghijklmnopqrstuv \n"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(InviteLink("doma://invite/abcdefghijklmnopqrstuv"), InviteLink(server: nil, token: "abcdefghijklmnopqrstuv"))
+        // the invite page's app link names its doma: the host in the path, the code in the fragment
+        XCTAssertEqual(InviteLink("doma://invite/doma.example#abcdefghijklmnopqrstuv"), InviteLink(server: URL(string: "https://doma.example")!, token: "abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(InviteLink("doma://invite/doma.example:8443#abcdefghijklmnopqrstuv"), InviteLink(server: URL(string: "https://doma.example:8443")!, token: "abcdefghijklmnopqrstuv"))
+        // a host that happens to look like a code is still the host when a code follows it
+        XCTAssertEqual(InviteLink("doma://invite/abcdefghijklmnopqrstuv#ABCDEFGHIJKLMNOPQRSTUV")?.server, URL(string: "https://abcdefghijklmnopqrstuv"))
+        XCTAssertNil(InviteLink("doma://invite/doma.example#short"))
+        XCTAssertNil(InviteLink("doma://invite/doma.example:port#abcdefghijklmnopqrstuv"))
+        XCTAssertEqual(VouchLink("doma://vouch/doma.example:8443#abcdefghijklmnopqrstuv")?.server, URL(string: "https://doma.example:8443"))
         XCTAssertNil(InviteLink("https://doma.example/g/abcdefghijklmnopqrstuv"))
         XCTAssertNil(InviteLink("short"))
         XCTAssertNil(InviteLink("https://doma.example/i/has space in it 1234567"))

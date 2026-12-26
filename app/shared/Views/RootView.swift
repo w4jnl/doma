@@ -4,7 +4,8 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(Session.self) private var session
-    /// A browser's code the system handed to doma, shown on Scan while the phone vouches.
+    /// A link the system handed to doma, an invite or a browser's code: Scan takes it, asks
+    /// what it has to ask and says how it went.
     @State private var openedCode: OpenedCode?
 
     struct OpenedCode: Identifiable {
@@ -34,14 +35,11 @@ struct RootView: View {
         .background(Tokens.ground)
         .lockable()
         .onOpenURL { url in
-            // doma://vouch/<host>#<code> from the browser's Almost page: Scan takes it and says
-            // how it went; doma://invite#<token> from the invite page joins
+            // doma://invite/<host>#<token> from the invite page and doma://vouch/<host>#<code>
+            // from the browser's Almost page: Scan takes either, asks the name on a first join
+            // and before a browser is signed in, and says what went wrong
             guard session.storeProblem == nil else { return }
-            if VouchLink(url.absoluteString) != nil {
-                openedCode = OpenedCode(text: url.absoluteString)
-                return
-            }
-            Task { try? await session.accept(url.absoluteString, displayName: session.context?.displayName ?? "") }
+            openedCode = OpenedCode(text: url.absoluteString)
         }
         .sheet(item: $openedCode) { code in
             NavigationStack { ScanView(asSheet: true, opened: code.text) }

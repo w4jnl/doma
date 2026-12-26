@@ -153,6 +153,11 @@ final class SnapshotTests: XCTestCase {
         try await check("scan") { ScanView() }
     }
 
+    /// A browser's code, opened from its link: Scan asks before the phone signs anything in.
+    func testScanAsksBeforeABrowserIsSignedIn() async throws {
+        try await check("scan-browser") { NavigationStack { ScanView(asSheet: true, opened: "doma://vouch/doma.example#abcdefghijklmnopqrstuv") } }
+    }
+
     func testLists() async throws {
         try await check("lists") { NavigationStack { ListsView() } }
     }

@@ -35,6 +35,9 @@ final class Session {
     /// Set when the store on this phone could not be opened: the screens say so and show
     /// nothing else, and what the session holds in its place is never written to.
     private(set) var storeProblem: String?
+    /// Whether the lock covers the app now: set by the lock, read by Scan, which signs no
+    /// browser in while it is on.
+    var locked = false
     /// What requests go through; a test hands in a stub.
     @ObservationIgnored private let transport: URLSession
 
@@ -222,7 +225,7 @@ final class Session {
     /// Signs a browser in: the code it shows names this device's doma, and the device, a member
     /// there, tells the server who sits at it. A doma this device has not joined is refused.
     func vouch(_ link: VouchLink) async throws {
-        guard let c = contexts.first(where: { $0.baseURL.host == link.server.host && $0.baseURL.port == link.server.port }), let client = client(for: c) else {
+        guard let c = context(for: link), let client = client(for: c) else {
             throw AcceptError.server(String(localized: "Join this doma first, then scan the browser's code."))
         }
         struct Body: Encodable { var token: String }
@@ -233,6 +236,11 @@ final class Session {
             if case .problem(let p) = e { throw AcceptError.server(p.message) }
             throw AcceptError.server(String(localized: "Could not reach the family's doma."))
         }
+    }
+
+    /// The doma a browser's code names, when this device belongs to it.
+    func context(for link: VouchLink) -> ServerContext? {
+        contexts.first { $0.baseURL.host == link.server.host && $0.baseURL.port == link.server.port }
     }
 
     /// The doma an invite is for, when the device already belongs to it: the link's address, or

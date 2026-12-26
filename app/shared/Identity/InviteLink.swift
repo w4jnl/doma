@@ -9,13 +9,21 @@ struct InviteLink: Hashable, Sendable {
 
     static let tokenCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
-    /// Reads "https://host/i/<token>", "doma://invite#<token>", "doma://invite/<token>" or
-    /// "<token>". Anything else is nil.
+    /// Reads "https://host/i/<token>", the invite page's app link "doma://invite/<host>#<token>"
+    /// (the host with its port when it has one, https as for a browser's code), the older
+    /// "doma://invite#<token>" and "doma://invite/<token>", which name no server, or "<token>".
+    /// Anything else is nil.
     init?(_ text: String) {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
         if let url = URL(string: s), let scheme = url.scheme?.lowercased() {
             if scheme == "doma" {
+                if url.host?.lowercased() == "invite", url.pathComponents.count == 2, let t = url.fragment, Self.isToken(t) {
+                    // the server rides in the path and the token in the fragment
+                    guard let server = Self.server(hostAndPort: url.pathComponents[1]) else { return nil }
+                    self.init(server: server, token: t)
+                    return
+                }
                 let t = url.fragment ?? url.lastPathComponent
                 guard Self.isToken(t) else { return nil }
                 self.init(server: nil, token: t)
@@ -45,6 +53,21 @@ struct InviteLink: Hashable, Sendable {
     static func isToken(_ t: String) -> Bool {
         t.count >= 16 && t.count <= 128 && t.unicodeScalars.allSatisfy { tokenCharacters.contains($0) }
     }
+
+    /// The server an app link names in its path, "host" or "host:port": https, as the pages
+    /// that offer these links are served.
+    static func server(hostAndPort: String) -> URL? {
+        let hp = hostAndPort.split(separator: ":", maxSplits: 1)
+        guard let h = hp.first, !h.isEmpty else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = String(h)
+        if hp.count == 2 {
+            guard let port = Int(hp[1]) else { return nil }
+            c.port = port
+        }
+        return c.url
+    }
 }
 
 /// The code a browser shows to be signed in: "https://host/app/v/<token>", scanned or pasted on
@@ -60,13 +83,7 @@ struct VouchLink: Hashable, Sendable {
            url.pathComponents.count == 2, let t = url.fragment, InviteLink.isToken(t) {
             // the host rides in the path, with its port when it has one; the scheme is the
             // server's own, matched by host and port alone
-            var c = URLComponents()
-            c.scheme = "https"
-            let hp = url.pathComponents[1].split(separator: ":", maxSplits: 1)
-            guard let h = hp.first, !h.isEmpty else { return nil }
-            c.host = String(h)
-            if hp.count == 2 { c.port = Int(hp[1]) }
-            guard let server = c.url else { return nil }
+            guard let server = InviteLink.server(hostAndPort: url.pathComponents[1]) else { return nil }
             self.server = server
             self.token = t
             return

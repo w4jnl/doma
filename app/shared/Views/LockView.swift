@@ -37,6 +37,7 @@ struct Lock: ViewModifier {
     @AppStorage("lock.biometrics") private var enabled = false
     @AppStorage("lock.after") private var after = LockAfter.immediately.rawValue
     @Environment(\.scenePhase) private var phase
+    @Environment(Session.self) private var session
     @State private var locked = false
     @State private var asking = false
     /// When the app last went to the background; the grace runs from here.
@@ -75,6 +76,9 @@ struct Lock: ViewModifier {
                 }
             }
             .onChange(of: enabled) { _, on in if !on { locked = false } }
+            // what a sheet above the cover reads: Scan signs no browser in while this is on
+            .onChange(of: enabled && locked, initial: true) { _, on in session.locked = on }
+            .onChange(of: ObjectIdentifier(session)) { session.locked = enabled && locked }
     }
 
     private var cover: some View {
