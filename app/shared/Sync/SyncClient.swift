@@ -93,6 +93,8 @@ struct SyncResponse: Decodable, Sendable {
         var events: [SyncEvent]
         var next: Int64
         var snapshot: String?
+        /// The last seq of the household's log on the server; absent from an older doma.
+        var head: Int64?
     }
     var households: [Household]
 }

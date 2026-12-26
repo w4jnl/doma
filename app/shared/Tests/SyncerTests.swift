@@ -2,6 +2,7 @@
 // a refused event leaves behind, the polling's claims and its waits, an exchange stopped from
 // outside, a picture that will never go up, and what the session does at launch and when the
 // households are asked for again.
+import GRDB
 import XCTest
 @testable import Doma
 
@@ -145,8 +146,69 @@ final class SyncerTests: XCTestCase {
     }
 
     private struct Asked: Decodable {
-        struct Household: Decodable { var since: Int64 }
+        struct Household: Decodable {
+            var since: Int64
+            var events: [Sent]
+        }
+        struct Sent: Decodable { var id: String }
         var households: [Household]
+    }
+
+    /// The family's doma came back from a backup older than this phone's cursor: what this
+    /// phone wrote after the backup goes up again, what others wrote stays here, and the phone
+    /// asks from the start again.
+    func testADomaRestoredFromABackupGetsThisPhonesEventsAgain() async throws {
+        let s = try session()
+        let clock = try XCTUnwrap(s.clock)
+        let first = try XCTUnwrap(try s.store.outbox(scope, limit: 10).first)
+        let mine = try s.store.record(Kind.listCreated, ListPayload(listID: "L2", name: "Mine, after the backup"), scope: scope, clock: clock)
+        try s.store.dequeue(scope, ids: [first.eventID, mine.id])
+        let household = scope
+        let theirs = SyncEvent(seq: 6, id: "theirs", personID: "pb", hlc: "\(millis(Date())):0:b", kind: Kind.listCreated, payload: ListPayload(listID: "L3", name: "Theirs, after the backup").jsonValue)
+        try await s.store.db.write { db in
+            try db.execute(sql: "UPDATE events SET seq = 1 WHERE id = ?", arguments: [first.eventID])
+            try db.execute(sql: "UPDATE events SET seq = 5 WHERE id = ?", arguments: [mine.id])
+            try DomaStore.applyRemote(db, [theirs], scope: household, clock: nil)
+            try DomaStore.setCursor(db, household, 6)
+        }
+        XCTAssertEqual(try s.store.outboxCount(scope), 0)
+        let shopping = #"{"seq":1,"id":"\#(first.eventID)","person_id":"pa","hlc":"\#(first.body["hlc"]?.stringValue ?? "")","kind":"list.created","payload":\#((first.body["payload"] ?? .null).string)}"#
+        let echo = #"{"seq":2,"id":"\#(mine.id)","person_id":"pa","hlc":"\#(mine.hlc.description)","kind":"list.created","payload":\#(mine.payload.string)}"#
+        let seen = Seen()
+        let sent = Sent()
+        StubProtocol.handler = { req in
+            seen.requests += 1
+            let asked = (try? JSONDecoder().decode(Asked.self, from: StubProtocol.body(req)))?.households.first
+            seen.sinces.append(asked?.since ?? -1)
+            sent.ids.append(asked?.events.map(\.id) ?? [])
+            if seen.requests == 1 {
+                // the restored log ends at 1; the server starts this phone again there
+                return (200, Data(#"{"households":[{"id":"H1","accepted":[],"rejected":[],"events":[],"next":1,"snapshot":null,"head":1}]}"#.utf8), [:])
+            }
+            if asked?.since == 0 {
+                return (200, Data(#"{"households":[{"id":"H1","accepted":["\#(mine.id)"],"rejected":[],"events":[\#(shopping),\#(echo)],"next":2,"snapshot":null,"head":2}]}"#.utf8), [:])
+            }
+            return (200, Data(#"{"households":[{"id":"H1","accepted":[],"rejected":[],"events":[],"next":2,"snapshot":null,"head":2}]}"#.utf8), [:])
+        }
+        await s.syncer.sync()
+        XCTAssertEqual(Array(seen.sinces.prefix(2)), [6, 0], "a cursor above the log's end starts again")
+        XCTAssertEqual(Array(sent.ids.prefix(2)), [[], [mine.id]], "what this phone wrote after the backup is sent again, and only that")
+        XCTAssertEqual(try s.store.outboxCount(scope), 0)
+        XCTAssertEqual(try s.store.cursor(scope), 2)
+        XCTAssertEqual(try s.store.tables(scope).lists.map(\.name).sorted(), ["Mine, after the backup", "Shopping", "Theirs, after the backup"], "nothing on the phone is lost")
+        let seqs = try await s.store.db.read { db in try Row.fetchAll(db, sql: "SELECT id, seq FROM events").reduce(into: [String: Int64?]()) { $0[$1["id"]] = $1["seq"] } }
+        XCTAssertEqual(seqs[mine.id], 2, "and it has its new place in the log")
+        XCTAssertNil(s.syncer.lastError)
+        // a doma that says nothing about its log's end changes nothing
+        try s.store.setCursor(scope, 9)
+        StubProtocol.handler = { _ in (200, Data(#"{"households":[{"id":"H1","accepted":[],"rejected":[],"events":[],"next":2,"snapshot":null}]}"#.utf8), [:]) }
+        await s.syncer.sync()
+        XCTAssertEqual(try s.store.cursor(scope), 9)
+        XCTAssertEqual(try s.store.outboxCount(scope), 0)
+    }
+
+    final class Sent: @unchecked Sendable {
+        var ids: [[String]] = []
     }
 
     // MARK: polling, waits, a stop

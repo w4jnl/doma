@@ -283,6 +283,15 @@ final class Syncer {
                 if !hh.accepted.isEmpty || !hh.rejected.isEmpty { progressed = true }
                 // this answer's events were for the old cursor: the next round asks from the start
                 if refused { continue }
+                if let head = hh.head {
+                    // a log that ends below this device's cursor is a doma restored from a
+                    // backup: what this device wrote after it goes up again
+                    let device = server.clock.device
+                    if try await store.db.write({ db in try DomaStore.rewind(db, scope, head: head, device: device) }) {
+                        progressed = true
+                        continue
+                    }
+                }
                 if let snap = hh.snapshot, let url = URL(string: snap) {
                     let doc = try await client.snapshot(url)
                     let seq = doc.seq ?? Int64(url.lastPathComponent) ?? 0

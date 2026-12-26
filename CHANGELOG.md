@@ -124,6 +124,10 @@ updates this file first. Dates are the tag dates.
 - **A retired item stays retired on a phone that joined later.** On a phone that started from
   the household as it stood, an item that had been retired and had another item merged into it
   came back the next time any item was named or tidied.
+- **After doma is restored from a backup, phones send again what they wrote since.** A phone
+  that had seen more than the restored doma holds notices it, sends its own later changes again,
+  and takes everything the restored doma has from the start, so nothing written on the phone is
+  lost.
 
 ## 0.9.0 (2026-11-16)
 

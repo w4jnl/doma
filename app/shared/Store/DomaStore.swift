@@ -288,6 +288,24 @@ final class DomaStore: Sendable {
         try importSnapshot(db, Tables(), seq: 0, scope: scope)
     }
 
+    /// The family's doma came back from a backup older than this device's cursor: its log ends
+    /// at head, below what this device has seen. What this device wrote itself after head goes
+    /// back into the outbox, in its order (the server takes an event once, by its id), and the
+    /// cursor returns to the start, so everything the restored doma holds is asked for again;
+    /// what is here already is skipped by its id. Events of other devices above head cannot be
+    /// sent from here and stay as they are. Returns whether the cursor was above head.
+    static func rewind(_ db: Database, _ scope: Scope, head: Int64, device: String) throws -> Bool {
+        guard try cursor(db, scope) > head else { return false }
+        let mine = try Row.fetchAll(db, sql: "SELECT * FROM events WHERE server_id = ? AND household_id = ? AND seq > ? AND person_id = ? ORDER BY seq, hlc",
+                                    arguments: [scope.serverID, scope.householdID, head, scope.personID]).map(Event.init(row:))
+        for e in mine where e.hlc.device == device {
+            try enqueue(db, scope: scope, e)
+            try db.execute(sql: "UPDATE events SET seq = NULL WHERE server_id = ? AND household_id = ? AND id = ?", arguments: [scope.serverID, scope.householdID, e.id])
+        }
+        try setCursor(db, scope, 0)
+        return true
+    }
+
     /// The newest stamp in a server's log on this device, its own events among them: where
     /// the clock for that server starts, so a stamp made after a relaunch is after all of them.
     func newestStamp(serverID: String) throws -> HLC? {
