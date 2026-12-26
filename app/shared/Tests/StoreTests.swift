@@ -131,6 +131,31 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(got.entries.first?.itemID, "I2")
     }
 
+    /// A snapshot as the server writes it, cards among its tables: the import keeps them. A new
+    /// phone in a household that has cards gets them this way and no other.
+    func testSnapshotBringsTheCards() throws {
+        let json = """
+        {"household_id":"H1","seq":9,"created_at":1,"tables":{
+          "lists":[{"id":"L1","name":"Shopping","colour":"","owner_person_id":null,"sort":0,"is_default":true,"archived_at":null,"updated_hlc":"0000000000900:0000:a","kind":""}],
+          "cards":[{"id":"K1","name":"Albert Heijn","colour":"list-1","owner_person_id":null,"format":"ean13","value":"2620000000008","domain":"ah.nl","logo_id":"a1","updated_hlc":"0000000001000:0000:a","archived_at":null,"logo_hlc":"0000000001001:0000:server"}]}}
+        """
+        let doc = try JSONDecoder().decode(SnapshotDocument.self, from: Data(json.utf8))
+        XCTAssertEqual(doc.tables.cards.map(\.name), ["Albert Heijn"])
+        let (store, clock) = try fresh()
+        // a card this phone had is replaced by the snapshot's cards, not by none
+        try store.record(Kind.cardAdded, CardPayload(cardID: "K0", name: "Bieb", colour: "list-2", format: "code128", value: "LIB-42"), scope: scope, clock: clock)
+        try store.dequeue(scope, ids: try store.outbox(scope, limit: 10).map(\.eventID))
+        try store.importSnapshot(doc.tables, seq: doc.seq ?? 0, scope: scope)
+        let cards = try store.tables(scope).cards
+        XCTAssertEqual(cards.map(\.id), ["K1"])
+        XCTAssertEqual(cards.first?.value, "2620000000008")
+        XCTAssertEqual(cards.first?.logoID, "a1")
+        XCTAssertEqual(try store.read(scope) { db, s in try Queries.cards(db, s) }.map(\.name), ["Albert Heijn"], "and the Cards screen reads it")
+        // and the tables decode to what they encode to, every table
+        let again = try JSONDecoder().decode(Tables.self, from: JSONEncoder().encode(try store.tables(scope)))
+        XCTAssertEqual(again, try store.tables(scope))
+    }
+
     func testWipeAndRemoveHousehold() throws {
         let (store, clock) = try fresh()
         try store.saveContext(ServerContext(serverID: "S1", baseURL: URL(string: "https://doma.example")!, credentialID: "C1", personID: "pa", displayName: "Jaro", createdAt: 1))

@@ -343,5 +343,6 @@ extension Tables {
         photos = try c.decodeIfPresent([Photo].self, forKey: .photos) ?? []
         trips = try c.decodeIfPresent([Trip].self, forKey: .trips) ?? []
         proposals = try c.decodeIfPresent([Proposal].self, forKey: .proposals) ?? []
+        cards = try c.decodeIfPresent([Card].self, forKey: .cards) ?? []
     }
 }
