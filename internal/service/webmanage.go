@@ -29,7 +29,7 @@ func (s *Service) WebRenameList(ctx context.Context, sc domain.Scope, credential
 	if name == "" || len(name) > 200 {
 		return domain.Invalid("name", "give the list a name")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		l, err := s.webList(ctx, q, sc, listID)
 		if err != nil {
 			return nil, err
@@ -40,7 +40,7 @@ func (s *Service) WebRenameList(ctx context.Context, sc domain.Scope, credential
 				payload["colour"] = c
 			}
 		}
-		return []fold.Event{s.guestEvent(sc, "list.renamed", payload)}, nil
+		return []fold.Event{s.eventAs(sc, "list.renamed", payload)}, nil
 	})
 }
 
@@ -50,7 +50,7 @@ func (s *Service) WebArchiveList(ctx context.Context, sc domain.Scope, credentia
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		l, err := s.webList(ctx, q, sc, listID)
 		if err != nil {
 			return nil, err
@@ -58,7 +58,7 @@ func (s *Service) WebArchiveList(ctx context.Context, sc domain.Scope, credentia
 		if l.IsDefault != 0 {
 			return nil, domain.Invalid("list", "the household's first list stays")
 		}
-		return []fold.Event{s.guestEvent(sc, "list.archived", map[string]any{"list_id": listID})}, nil
+		return []fold.Event{s.eventAs(sc, "list.archived", map[string]any{"list_id": listID})}, nil
 	})
 }
 
@@ -71,7 +71,7 @@ func (s *Service) WebShareList(ctx context.Context, sc domain.Scope, credentialI
 		return "", domain.ErrForbidden
 	}
 	id := domain.NewID()
-	err := s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	err := s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		l, err := s.webList(ctx, q, sc, listID)
 		if err != nil {
 			return nil, err
@@ -83,7 +83,7 @@ func (s *Service) WebShareList(ctx context.Context, sc domain.Scope, credentialI
 		if l.Kind == "tasks" {
 			created["kind"] = "tasks"
 		}
-		evs := []fold.Event{s.guestEvent(sc, "list.created", created)}
+		evs := []fold.Event{s.eventAs(sc, "list.created", created)}
 		rows, err := foldsql.New(ctx, q, sc.HouseholdID).Entries(listID, nil)
 		if err != nil {
 			return nil, err
@@ -100,9 +100,9 @@ func (s *Service) WebShareList(ctx context.Context, sc domain.Scope, credentialI
 			if e.ForHomeID != nil {
 				p["for_home_id"] = *e.ForHomeID
 			}
-			evs = append(evs, s.guestEvent(sc, "entry.added", p))
+			evs = append(evs, s.eventAs(sc, "entry.added", p))
 		}
-		return append(evs, s.guestEvent(sc, "list.archived", map[string]any{"list_id": listID})), nil
+		return append(evs, s.eventAs(sc, "list.archived", map[string]any{"list_id": listID})), nil
 	})
 	if err != nil {
 		return "", err
@@ -119,11 +119,11 @@ func (s *Service) WebRenameHome(ctx context.Context, sc domain.Scope, credential
 	if name == "" || len(name) > 200 {
 		return domain.Invalid("name", "give the home a name")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := q.GetHome(ctx, db.GetHomeParams{HouseholdID: sc.HouseholdID, ID: homeID}); err != nil {
 			return nil, notFound(err)
 		}
-		return []fold.Event{s.guestEvent(sc, "home.renamed", map[string]any{"home_id": homeID, "name": name})}, nil
+		return []fold.Event{s.eventAs(sc, "home.renamed", map[string]any{"home_id": homeID, "name": name})}, nil
 	})
 }
 
@@ -148,11 +148,11 @@ func (s *Service) WebRenameSpot(ctx context.Context, sc domain.Scope, credential
 	if name == "" || len(name) > 200 {
 		return domain.Invalid("name", "give the spot a name")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if err := spotAt(ctx, q, sc, homeID, spotID); err != nil {
 			return nil, err
 		}
-		return []fold.Event{s.guestEvent(sc, "spot.renamed", map[string]any{"spot_id": spotID, "name": name})}, nil
+		return []fold.Event{s.eventAs(sc, "spot.renamed", map[string]any{"spot_id": spotID, "name": name})}, nil
 	})
 }
 
@@ -161,11 +161,11 @@ func (s *Service) WebRemoveSpot(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if err := spotAt(ctx, q, sc, homeID, spotID); err != nil {
 			return nil, err
 		}
-		return []fold.Event{s.guestEvent(sc, "spot.archived", map[string]any{"spot_id": spotID})}, nil
+		return []fold.Event{s.eventAs(sc, "spot.archived", map[string]any{"spot_id": spotID})}, nil
 	})
 }
 
@@ -191,7 +191,7 @@ func (s *Service) WebMoveStaple(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		tables, err := foldsql.New(ctx, q, sc.HouseholdID).Tables()
 		if err != nil {
 			return nil, err
@@ -220,7 +220,7 @@ func (s *Service) WebMoveStaple(ctx context.Context, sc domain.Scope, credential
 			return nil, domain.ErrNotFound
 		}
 		// after every staple there is: last in its section, and a new section last of all
-		return []fold.Event{s.guestEvent(sc, "staple.added", map[string]any{"home_id": homeID, "item_id": itemID, "sort": last + 1000, "section": name})}, nil
+		return []fold.Event{s.eventAs(sc, "staple.added", map[string]any{"home_id": homeID, "item_id": itemID, "sort": last + 1000, "section": name})}, nil
 	})
 }
 
@@ -231,7 +231,7 @@ func (s *Service) WebRenameSection(ctx context.Context, sc domain.Scope, credent
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		tables, err := foldsql.New(ctx, q, sc.HouseholdID).Tables()
 		if err != nil {
 			return nil, err
@@ -243,7 +243,7 @@ func (s *Service) WebRenameSection(ctx context.Context, sc domain.Scope, credent
 		var evs []fold.Event
 		for _, x := range tables.Staples {
 			if x.HomeID == homeID && x.Present() && x.Section == old && old != "" && x.Section != name {
-				evs = append(evs, s.guestEvent(sc, "staple.added", map[string]any{"home_id": homeID, "item_id": x.ItemID, "sort": x.Sort, "section": name}))
+				evs = append(evs, s.eventAs(sc, "staple.added", map[string]any{"home_id": homeID, "item_id": x.ItemID, "sort": x.Sort, "section": name}))
 			}
 		}
 		return evs, nil

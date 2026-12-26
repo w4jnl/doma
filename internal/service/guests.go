@@ -312,8 +312,9 @@ func nameOf(names map[string]string, id string) string {
 	return id
 }
 
-// guestEvent is an event the server appends on a guest's behalf.
-func (s *Service) guestEvent(sc domain.Scope, kind string, payload map[string]any) fold.Event {
+// eventAs is an event the server appends for the person a page acts for, a
+// member or a guest: theirs by name, stamped by the server's clock.
+func (s *Service) eventAs(sc domain.Scope, kind string, payload map[string]any) fold.Event {
 	e := s.systemEvent(kind, payload)
 	e.PersonID = sc.PersonID
 	return e
@@ -335,52 +336,18 @@ func (s *Service) addLine(ctx context.Context, sc domain.Scope, credentialID, li
 	if parsed.Name == "" || len(parsed.Name) > 200 {
 		return domain.Invalid("text", "type what to get")
 	}
-	norm := domain.NormName(parsed.Name)
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
-		items, err := q.ListItems(ctx, sc.HouseholdID)
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+		itemID, evs, err := s.itemByName(ctx, q, sc, parsed.Name)
 		if err != nil {
-			return err
-		}
-		itemID := ""
-		for _, it := range items {
-			if it.MergedInto == nil && it.NormName != nil && *it.NormName == norm {
-				itemID = it.ID
-				break
-			}
-		}
-		if itemID == "" {
-			aliases, err := q.ListAliases(ctx, sc.HouseholdID)
-			if err != nil {
-				return err
-			}
-			for _, a := range aliases {
-				if a.NormName == norm {
-					itemID = a.ItemID
-					break
-				}
-			}
-		}
-		var evs []fold.Event
-		if itemID == "" {
-			itemID = domain.NewID()
-			evs = append(evs, s.guestEvent(sc, "item.named", map[string]any{"item_id": itemID, "name": parsed.Name}))
+			return nil, err
 		}
 		payload := map[string]any{"list_id": listID, "item_id": itemID, "note": parsed.Note}
 		if parsed.Qty != nil {
 			payload["qty"] = *parsed.Qty
 			payload["unit"] = parsed.Unit
 		}
-		evs = append(evs, s.guestEvent(sc, "entry.added", payload))
-		seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, evs)
-		last = seq
-		return err
+		return append(evs, s.eventAs(sc, "entry.added", payload)), nil
 	})
-	if err != nil {
-		return err
-	}
-	s.changed(sc.HouseholdID, last)
-	return nil
 }
 
 // GuestToggle strikes an open entry of the guest's list or restores it.
@@ -388,33 +355,9 @@ func (s *Service) GuestToggle(ctx context.Context, sc domain.Scope, credentialID
 	if !sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
-		st := foldsql.New(ctx, q, sc.HouseholdID)
-		rows, err := st.Entries(sc.ListID, nil)
-		if err != nil {
-			return err
-		}
-		for _, e := range rows {
-			if e.ID != entryID || e.ClearedHLC != nil {
-				continue
-			}
-			kind := "entry.checked"
-			if e.CheckedHLC != nil {
-				kind = "entry.unchecked"
-			}
-			ev := s.guestEvent(sc, kind, map[string]any{"list_id": sc.ListID, "item_id": e.ItemID})
-			seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, []fold.Event{ev})
-			last = seq
-			return err
-		}
-		return domain.ErrNotFound
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+		return s.entryEvent(ctx, q, sc, sc.ListID, entryID, toggleKind)
 	})
-	if err != nil {
-		return err
-	}
-	s.changed(sc.HouseholdID, last)
-	return nil
 }
 
 // GuestClear removes the struck entries of the guest's list.
@@ -422,16 +365,46 @@ func (s *Service) GuestClear(ctx context.Context, sc domain.Scope, credentialID 
 	if !sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	var last int64
-	err := s.db.Tx(ctx, func(q *db.Queries) error {
-		ev := s.guestEvent(sc, "entry.cleared", map[string]any{"list_id": sc.ListID, "before_hlc": s.clock.Next().String()})
-		seq, err := s.appendEvents(ctx, q, sc.HouseholdID, credentialID, []fold.Event{ev})
-		last = seq
-		return err
+	return s.record(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+		return []fold.Event{s.clearEvent(sc, sc.ListID)}, nil
 	})
+}
+
+// What the member's page and the guest's page both write on a list.
+
+// openEntry is the entry of a list that is still on it, struck or not.
+func openEntry(ctx context.Context, q *db.Queries, sc domain.Scope, listID, entryID string) (fold.Entry, error) {
+	rows, err := foldsql.New(ctx, q, sc.HouseholdID).Entries(listID, nil)
 	if err != nil {
-		return err
+		return fold.Entry{}, err
 	}
-	s.changed(sc.HouseholdID, last)
-	return nil
+	for _, e := range rows {
+		if e.ID == entryID && e.ClearedHLC == nil {
+			return e, nil
+		}
+	}
+	return fold.Entry{}, domain.ErrNotFound
+}
+
+// entryEvent is one event about an entry still on its list, of the kind
+// the entry as it stands calls for.
+func (s *Service) entryEvent(ctx context.Context, q *db.Queries, sc domain.Scope, listID, entryID string, kind func(fold.Entry) string) ([]fold.Event, error) {
+	e, err := openEntry(ctx, q, sc, listID, entryID)
+	if err != nil {
+		return nil, err
+	}
+	return []fold.Event{s.eventAs(sc, kind(e), map[string]any{"list_id": listID, "item_id": e.ItemID})}, nil
+}
+
+// toggleKind strikes an open entry and puts a struck one back.
+func toggleKind(e fold.Entry) string {
+	if e.CheckedHLC != nil {
+		return "entry.unchecked"
+	}
+	return "entry.checked"
+}
+
+// clearEvent takes what is struck now off a list.
+func (s *Service) clearEvent(sc domain.Scope, listID string) fold.Event {
+	return s.eventAs(sc, "entry.cleared", map[string]any{"list_id": listID, "before_hlc": s.clock.Next().String()})
 }

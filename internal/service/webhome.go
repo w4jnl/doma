@@ -275,14 +275,16 @@ func (s *Service) WebCreateHome(ctx context.Context, sc domain.Scope, credential
 		return "", domain.Invalid("name", "give the home a name")
 	}
 	id := domain.NewID()
-	return id, s.webEvents(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
-		return []fold.Event{s.guestEvent(sc, "home.created", map[string]any{"home_id": id, "name": name})}, nil
+	return id, s.record(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+		return []fold.Event{s.eventAs(sc, "home.created", map[string]any{"home_id": id, "name": name})}, nil
 	})
 }
 
-// webEvents appends the events make returns, inside one transaction, and
-// tells the push side.
-func (s *Service) webEvents(ctx context.Context, sc domain.Scope, credentialID string, make func(q *db.Queries) ([]fold.Event, error)) error {
+// record is how a page writes: the events make returns are appended and
+// folded in one transaction, and the push side is told once it holds. Every
+// write of the member's and the guest's pages goes through here, so what
+// they may put in the log is decided in one place (appendEvents).
+func (s *Service) record(ctx context.Context, sc domain.Scope, credentialID string, make func(q *db.Queries) ([]fold.Event, error)) error {
 	var last int64
 	err := s.db.Tx(ctx, func(q *db.Queries) error {
 		evs, err := make(q)
@@ -308,11 +310,11 @@ func (s *Service) WebSetFlag(ctx context.Context, sc domain.Scope, credentialID,
 	if state != "have" && state != "low" && state != "out" {
 		return domain.Invalid("state", "have, low or out")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if err := known(ctx, q, sc, homeID, itemID); err != nil {
 			return nil, err
 		}
-		return []fold.Event{s.guestEvent(sc, "flag.set", map[string]any{"home_id": homeID, "item_id": itemID, "state": state})}, nil
+		return []fold.Event{s.eventAs(sc, "flag.set", map[string]any{"home_id": homeID, "item_id": itemID, "state": state})}, nil
 	})
 }
 
@@ -325,7 +327,7 @@ func (s *Service) WebAddStaple(ctx context.Context, sc domain.Scope, credentialI
 	if parsed.Name == "" || len(parsed.Name) > 200 {
 		return domain.Invalid("text", "type what the home should have")
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := q.GetHome(ctx, db.GetHomeParams{HouseholdID: sc.HouseholdID, ID: homeID}); err != nil {
 			return nil, notFound(err)
 		}
@@ -351,7 +353,7 @@ func (s *Service) WebAddStaple(ctx context.Context, sc domain.Scope, credentialI
 		} else if name != "" {
 			payload["section"] = name
 		}
-		return append(evs, s.guestEvent(sc, "staple.added", payload)), nil
+		return append(evs, s.eventAs(sc, "staple.added", payload)), nil
 	})
 }
 
@@ -360,11 +362,11 @@ func (s *Service) WebRemoveStaple(ctx context.Context, sc domain.Scope, credenti
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if err := known(ctx, q, sc, homeID, itemID); err != nil {
 			return nil, err
 		}
-		return []fold.Event{s.guestEvent(sc, "staple.removed", map[string]any{"home_id": homeID, "item_id": itemID})}, nil
+		return []fold.Event{s.eventAs(sc, "staple.removed", map[string]any{"home_id": homeID, "item_id": itemID})}, nil
 	})
 }
 
@@ -403,7 +405,7 @@ func (s *Service) itemByName(ctx context.Context, q *db.Queries, sc domain.Scope
 		}
 	}
 	id := domain.NewID()
-	return id, []fold.Event{s.guestEvent(sc, "item.named", map[string]any{"item_id": id, "name": name})}, nil
+	return id, []fold.Event{s.eventAs(sc, "item.named", map[string]any{"item_id": id, "name": name})}, nil
 }
 
 // Trips
@@ -609,7 +611,7 @@ func (s *Service) WebPlanTrip(ctx context.Context, sc domain.Scope, credentialID
 		return "", domain.Invalid("to", "a trip goes from one home to another")
 	}
 	id := domain.NewID()
-	return id, s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return id, s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		for _, home := range []string{from, to} {
 			if _, err := q.GetHome(ctx, db.GetHomeParams{HouseholdID: sc.HouseholdID, ID: home}); err != nil {
 				return nil, notFound(err)
@@ -627,7 +629,7 @@ func (s *Service) WebPlanTrip(ctx context.Context, sc domain.Scope, credentialID
 			}
 			payload["list_id"] = listID
 		}
-		return []fold.Event{s.guestEvent(sc, "trip.planned", payload)}, nil
+		return []fold.Event{s.eventAs(sc, "trip.planned", payload)}, nil
 	})
 }
 
@@ -636,11 +638,11 @@ func (s *Service) WebCancelTrip(ctx context.Context, sc domain.Scope, credential
 	if sc.IsGuest() {
 		return domain.ErrForbidden
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := q.GetTrip(ctx, db.GetTripParams{HouseholdID: sc.HouseholdID, ID: tripID}); err != nil {
 			return nil, notFound(err)
 		}
-		return []fold.Event{s.guestEvent(sc, "trip.cancelled", map[string]any{"trip_id": tripID})}, nil
+		return []fold.Event{s.eventAs(sc, "trip.cancelled", map[string]any{"trip_id": tripID})}, nil
 	})
 }
 
@@ -657,8 +659,8 @@ func (s *Service) WebArrive(ctx context.Context, sc domain.Scope, credentialID, 
 	for _, it := range v.Bring {
 		moved = append(moved, it.ItemID)
 	}
-	return s.webEvents(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
-		return []fold.Event{s.guestEvent(sc, "trip.arrived", map[string]any{"trip_id": tripID, "from_home_id": v.Trip.FromID, "to_home_id": v.Trip.ToID, "moved": moved})}, nil
+	return s.record(ctx, sc, credentialID, func(*db.Queries) ([]fold.Event, error) {
+		return []fold.Event{s.eventAs(sc, "trip.arrived", map[string]any{"trip_id": tripID, "from_home_id": v.Trip.FromID, "to_home_id": v.Trip.ToID, "moved": moved})}, nil
 	})
 }
 
@@ -669,7 +671,7 @@ func (s *Service) WebAddToList(ctx context.Context, sc domain.Scope, credentialI
 	if err != nil {
 		return err
 	}
-	return s.webEvents(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
+	return s.record(ctx, sc, credentialID, func(q *db.Queries) ([]fold.Event, error) {
 		if _, err := q.GetItem(ctx, db.GetItemParams{HouseholdID: sc.HouseholdID, ID: itemID}); err != nil {
 			return nil, notFound(err)
 		}
@@ -696,6 +698,6 @@ func (s *Service) WebAddToList(ctx context.Context, sc domain.Scope, credentialI
 				return nil, nil
 			}
 		}
-		return []fold.Event{s.guestEvent(sc, "entry.added", map[string]any{"list_id": listID, "item_id": itemID, "for_home_id": v.Trip.ToID})}, nil
+		return []fold.Event{s.eventAs(sc, "entry.added", map[string]any{"list_id": listID, "item_id": itemID, "for_home_id": v.Trip.ToID})}, nil
 	})
 }
