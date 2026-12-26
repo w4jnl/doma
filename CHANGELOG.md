@@ -6,6 +6,8 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+## 0.10.0 (2026-12-26)
+
 - **A list of your own no longer offers a home.** Editing a row on a *Just me* list on the
   phone showed the Home button, but such a row is never sent to the rest of the family, so
   clearing it marked the item as there on your phone and not on theirs. The button is now on
