@@ -6,6 +6,38 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **A phone no longer empties itself over a wrong clock.** The iPhone app took any refusal to
+  sign in as "this phone was removed" and dropped that family's lists and its unsent changes.
+  Now it does so only when doma says the phone was removed. A date and time more than five
+  minutes off shows "This phone's date and time look wrong. Check them in Settings." and
+  everything stays; so does everything when something in front of doma answers in its place.
+- **The phone asks before it signs a browser in.** A browser's code, scanned, pasted or opened
+  from a link, now shows "Sign in a browser on … as …?" with one button; nothing happens
+  before the button, and nothing while doma is locked.
+- **"Open in doma" on the invite page works on a new phone.** The app reads the invite's
+  address from the link, asks your name on a first join, and says so when the invite cannot
+  be used, instead of staying on Scan without a word.
+- **Edit on a row with a note no longer renames the item.** The line Edit opens with now has
+  the note in brackets, as it would be typed, and Done on an untouched line changes nothing.
+- **A very long number no longer stops the app.** A run of digits too long to be a quantity is
+  part of the item's name, and a huge quantity from elsewhere is shown instead of crashing
+  the list for the whole household.
+- **Dragging a row right after striking one moves the row under your finger.**
+- **A new phone gets the family's cards.** A phone that joined an established household, or
+  caught up after a long time away, came up with an empty Cards tab.
+- **Tidying reaches items from before a phone joined.** On a phone that started from the
+  household as it stood, merging two older items did nothing, and renaming or retiring an item
+  brought back the ones merged into it. They now end up as on every other phone.
+- **A change doma does not take no longer lives on one phone.** When doma refuses a change, the
+  phone drops it and takes the household again as doma has it. Names are held to 200
+  characters and notes to 500 before they are sent; the rest of a pasted paragraph becomes
+  the note.
+- **Smaller repairs on the phone.** Changes made after restarting the app are never ordered
+  before ones made earlier; the list and the cards no longer switch each other's refreshing
+  off, and refreshing slows down while doma cannot be reached; a picture doma will never take
+  is no longer sent again and again; joining a household while the app refreshes its
+  households keeps it; the phone says so when it cannot open what it keeps, and never makes
+  a new key over one it could not read.
 - **Every page of the web client hears the household change.** A home, a trip, History and
   Family read themselves again when someone changes something elsewhere, as a list already
   did; a page whose field you are typing in waits.
