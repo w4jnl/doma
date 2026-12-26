@@ -154,4 +154,20 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(t.snapshot.items.first { $0.id == "X" }?.archivedAt, 2000)
         XCTAssertEqual(t.snapshot.aliases, [ItemAlias(itemID: "X", normName: "karnemelk")])
     }
+
+    /// An item retired before the snapshot, with another merged into it: folding any later item
+    /// event must not bring it back, and naming it again still does.
+    func testARetiredSnapshotItemWithAMergedOneStaysRetired() throws {
+        let full = try tidied(merged: true)
+        try full.append(Event(id: "a0", personID: "pa", hlc: HLC(wall: 1006, device: "a"), kind: Kind.itemArchived, payload: .object(["item_id": .string("X")])))
+        let other = Event(id: "n9", personID: "pb", hlc: HLC(wall: 2000, device: "b"), kind: Kind.itemNamed, payload: .object(["item_id": .string("Z"), "name": .string("brood")]))
+        var t = try later(full, [other])
+        XCTAssertEqual(t.snapshot.canonical, t.full.canonical)
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "X" }?.archivedAt, 1006, "still retired")
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "Y" }?.mergedInto, "X")
+        let again = Event(id: "n10", personID: "pb", hlc: HLC(wall: 2001, device: "b"), kind: Kind.itemNamed, payload: .object(["item_id": .string("X"), "name": .string("melk")]))
+        t = try later(full, [other, again])
+        XCTAssertEqual(t.snapshot.canonical, t.full.canonical)
+        XCTAssertNil(t.snapshot.items.first { $0.id == "X" }?.archivedAt, "named again, it is back")
+    }
 }

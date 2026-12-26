@@ -182,6 +182,13 @@ enum Catalog {
                 named(it.id, it.name, h)
                 merged(owner, it.id, h)
             }
+            // a base row that stands retired was retired after everything that could have brought
+            // it back, the merges into it among them: its archive is replayed too, at its own
+            // time and after the other seeds of that moment, or a seeded merge would revive it
+            for it in base where it.mergedInto == nil {
+                guard let at = it.archivedAt else { continue }
+                seed.append(Event(id: "base:archived:" + it.id, personID: "", hlc: HLC(wall: at, counter: HLC.maxCounter, device: "-"), kind: Kind.itemArchived, payload: ItemPayload(itemID: it.id).jsonValue))
+            }
             for a in try s.aliases() where baseIDs.contains(a.itemID) {
                 let id = "alias:" + a.normName
                 pseudo.insert(id)

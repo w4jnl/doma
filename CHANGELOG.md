@@ -121,6 +121,9 @@ updates this file first. Dates are the tag dates.
   in a row's Edit was sent as a new add, which put a struck row back on the list, and choosing
   "No home" did nothing. An edit now carries the home: an id sets it, none takes it away, and an
   edit from an older app leaves it as it was.
+- **A retired item stays retired on a phone that joined later.** On a phone that started from
+  the household as it stood, an item that had been retired and had another item merged into it
+  came back the next time any item was named or tidied.
 
 ## 0.9.0 (2026-11-16)
 
