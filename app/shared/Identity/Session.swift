@@ -32,6 +32,12 @@ final class Session {
     /// The one mic, for the list in front: speech to words on the device, never sent anywhere.
     @ObservationIgnored let dictation = Listener()
 
+    /// Set when the store on this phone could not be opened: the screens say so and show
+    /// nothing else, and what the session holds in its place is never written to.
+    private(set) var storeProblem: String?
+    /// What requests go through; a test hands in a stub.
+    @ObservationIgnored private let transport: URLSession
+
     /// The one used by the app process, for the push and background entry points.
     nonisolated(unsafe) static weak var current: Session?
 
@@ -45,8 +51,10 @@ final class Session {
     /// The pictures the screens show, by photo id.
     @ObservationIgnored private(set) lazy var photos = PhotoLoader(session: self)
 
-    init(store: DomaStore) {
+    init(store: DomaStore, transport: URLSession = SyncClient.transport, storeProblem: String? = nil) {
         self.store = store
+        self.transport = transport
+        self.storeProblem = storeProblem
         syncer = Syncer(store: store,
                         servers: { [weak self] in self?.servers ?? [] },
                         revoked: { [weak self] in self?.forgetServer($0) },
@@ -55,9 +63,12 @@ final class Session {
         Session.current = self
     }
 
-    /// The store at its default path; a fresh one in memory when that fails, and under a UI
-    /// test, which may also join an invite at launch.
-    static func live() -> Session {
+    /// The store at its default path; a fresh one in memory under a UI test, which may also
+    /// join an invite at launch. When the store cannot be opened (the phone not unlocked since
+    /// its restart, a damaged file) the session says so and the screens show only that: nothing
+    /// is joined or written into a store that would be gone at the next launch. DomaApp tries
+    /// again when the app comes to the front.
+    static func live(path: () throws -> String = DomaStore.defaultPath) -> Session {
         if UITestHooks.enabled {
             // every launch is a new device: the key of the last one would make it the same person
             DeviceKey.forget()
@@ -76,10 +87,11 @@ final class Session {
             }
             return s
         }
-        if let path = try? DomaStore.defaultPath(), let store = try? DomaStore(path: path) {
+        if let path = try? path(), let store = try? DomaStore(path: path) {
             return Session(store: store)
         }
-        return Session(store: try! DomaStore.inMemory())
+        return Session(store: try! DomaStore.inMemory(),
+                       storeProblem: String(localized: "doma could not open what it keeps on this phone. Unlock the phone and open doma again."))
     }
 
     var hasHousehold: Bool { !households.isEmpty }
@@ -118,7 +130,7 @@ final class Session {
 
     func client(for c: ServerContext) -> SyncClient? {
         guard let key else { return nil }
-        return SyncClient(baseURL: c.baseURL, key: key, credentialID: c.credentialID)
+        return SyncClient(baseURL: c.baseURL, key: key, credentialID: c.credentialID, session: transport)
     }
 
     /// What the syncer talks to, one per server; clients that reach nothing while a UI test
@@ -146,14 +158,17 @@ final class Session {
         key = DeviceKey.load()
         var kept: [ServerContext] = []
         var all: [HouseholdRow] = []
-        for c in (try? store.contexts()) ?? [] {
-            let hs = (try? store.households(serverID: c.serverID)) ?? []
-            if hs.isEmpty {
+        // a read that failed says nothing about what is there: what was known stays as it is
+        guard let stored = try? store.contexts() else { return }
+        for c in stored {
+            let read = try? store.households(serverID: c.serverID)
+            if let read, read.isEmpty {
                 // the last household there is gone: the server goes with it, the key stays
                 try? store.wipe(serverID: c.serverID)
                 PhotoFiles.wipe(server: c.serverID)
                 continue
             }
+            let hs = read ?? households.filter { $0.serverID == c.serverID }
             kept.append(c)
             all += hs
             if clocks[c.serverID]?.device != c.credentialID {
@@ -239,9 +254,16 @@ final class Session {
         guard let link = InviteLink(text) else { throw AcceptError.notAnInvite }
         let known = context(for: link)
         guard let server = known?.baseURL ?? link.server else { throw AcceptError.notAnInvite }
-        let key = try self.key ?? DeviceKey.loadOrMake()
+        let key: DeviceKey
+        do {
+            key = try self.key ?? DeviceKey.loadOrMake()
+        } catch {
+            // the Keychain did not give the key and did not say there is none: joining now
+            // would put a new key in its place
+            throw AcceptError.server(String(localized: "doma could not read this phone's key. Unlock the phone and try again."))
+        }
         self.key = key
-        let client = SyncClient(baseURL: server, key: key, credentialID: known?.credentialID)
+        let client = SyncClient(baseURL: server, key: key, credentialID: known?.credentialID, session: transport)
         let typed = displayName.trimmingCharacters(in: .whitespaces)
         let name = known?.displayName.isEmpty == false ? known!.displayName : (typed.isEmpty ? (contexts.first?.displayName ?? "") : typed)
         let acc: Accepted
@@ -355,6 +377,9 @@ final class Session {
     func refreshMemberships() async {
         struct Members: Decodable { var members: [Member]? }
         for c in contexts {
+            // what was here before the question went out: a household joined while it was
+            // under way is not in the answer and must not be taken for one that is gone
+            let before = households.filter { $0.serverID == c.serverID }
             guard let client = client(for: c), let me: MeDocument = try? await client.get("/api/v1/me") else { continue }
             for m in me.memberships {
                 if let doc: Members = try? await client.get("/api/v1/h/\(m.householdID)/members") {
@@ -362,7 +387,7 @@ final class Session {
                 }
             }
             let known = Set(me.memberships.map(\.householdID))
-            for h in households where h.serverID == c.serverID && !known.contains(h.id) {
+            for h in before where !known.contains(h.id) {
                 try? store.removeHousehold(Scope(serverID: c.serverID, householdID: h.id, personID: c.personID))
             }
             for m in me.memberships {

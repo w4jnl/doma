@@ -4145,6 +4145,38 @@
         }
       }
     },
+    "doma could not open what it keeps on this phone. Unlock the phone and open doma again.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma kon niet openen wat het op deze telefoon bewaart. Ontgrendel de telefoon en open doma opnieuw."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma nedokázalo otvoriť, čo má uložené v tomto telefóne. Odomkni telefón a otvor doma znova."
+          }
+        }
+      }
+    },
+    "doma could not read this phone's key. Unlock the phone and try again.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma kon de sleutel van deze telefoon niet lezen. Ontgrendel de telefoon en probeer het opnieuw."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doma nedokázalo prečítať kľúč tohto telefónu. Odomkni telefón a skús to znova."
+          }
+        }
+      }
+    },
     "doma may not use the microphone: allow it in Settings": {
       "localizations": {
         "nl": {

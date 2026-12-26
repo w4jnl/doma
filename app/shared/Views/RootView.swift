@@ -14,7 +14,17 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if session.hasHousehold {
+            if let problem = session.storeProblem {
+                // the store did not open: say so, and show nothing that could be written to
+                VStack(spacing: Tokens.space5) {
+                    Mark(size: 48)
+                    ProblemLine(text: problem)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Tokens.space5)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("store-problem")
+            } else if session.hasHousehold {
                 MainView()
             } else {
                 ScanView()
@@ -26,6 +36,7 @@ struct RootView: View {
         .onOpenURL { url in
             // doma://vouch/<host>#<code> from the browser's Almost page: Scan takes it and says
             // how it went; doma://invite#<token> from the invite page joins
+            guard session.storeProblem == nil else { return }
             if VouchLink(url.absoluteString) != nil {
                 openedCode = OpenedCode(text: url.absoluteString)
                 return

@@ -18,6 +18,8 @@ struct ListView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// On screen, between appear and disappear.
     @State private var visible = false
+    /// This screen's claim on the syncer's polling, begun when it shows and ended when it goes.
+    @State private var pollToken = UUID()
     @State private var summary: Live<ListSummary?>?
     /// Things to do rather than to buy: the words change, homes and purchases do not apply.
     private var isTasks: Bool { summary?.value?.isTasks ?? false }
@@ -168,7 +170,7 @@ struct ListView: View {
                 observe()
                 visible = true
                 beginVisit()
-                session.syncer.setPolling(seconds: 5)
+                session.syncer.beginPolling(pollToken)
                 front = .now
                 UIApplication.shared.isIdleTimerDisabled = true
             }
@@ -185,7 +187,7 @@ struct ListView: View {
                 stopDictation()
                 // the keyboard belongs to this screen: it goes when the screen goes
                 fieldFocused = false
-                session.syncer.setPolling(seconds: nil)
+                session.syncer.endPolling(pollToken)
                 UIApplication.shared.isIdleTimerDisabled = false
             }
             .onChange(of: rows?.value) { _, now in

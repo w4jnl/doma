@@ -9,17 +9,29 @@ import Observation
 extension Syncer {
     /// Uploads what waits for a server: the file goes up by photo id; 404 means the event is
     /// not accepted yet, so it waits for the next exchange; a refusal (not a JPEG, over quota)
-    /// drops the file, the row stays pending on every device.
+    /// drops the file, the row stays pending on every device. A picture whose photo.added no
+    /// longer waits in the outbox and that the server still does not know will never be: its
+    /// file is dropped after a few such answers, or once it is a day old.
     func uploadPending(_ server: Server) async {
         for p in PhotoFiles.pending(server: server.serverID) {
-            guard server.scopes.contains(where: { $0.householdID == p.household }), let data = try? Data(contentsOf: p.url) else {
+            guard let scope = server.scopes.first(where: { $0.householdID == p.household }), let data = try? Data(contentsOf: p.url) else {
                 PhotoFiles.drop(p)
                 continue
             }
             do {
                 _ = try await server.client.upload("/photos/v1/" + p.household + "/" + p.photoID, jpeg: data)
                 PhotoFiles.landed(p, server: server.serverID)
+                unknownPhotos[p.photoID] = nil
             } catch ClientError.problem(let problem) where problem.status == 404 {
+                // its event still waits to go up: so does the picture
+                let photoID = p.photoID
+                if (try? await store.db.read({ db in try DomaStore.outboxHoldsPhoto(db, scope, photoID: photoID) })) ?? true { continue }
+                let misses = (unknownPhotos[photoID] ?? 0) + 1
+                unknownPhotos[photoID] = misses
+                if PhotoFiles.isLost(misses: misses, age: PhotoFiles.age(p, now: now())) {
+                    PhotoFiles.drop(p)
+                    unknownPhotos[photoID] = nil
+                }
                 continue
             } catch ClientError.problem(let problem) where problem.status == 400 || problem.status == 413 || problem.status == 422 {
                 PhotoFiles.drop(p)

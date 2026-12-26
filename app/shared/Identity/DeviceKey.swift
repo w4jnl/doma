@@ -52,6 +52,13 @@ struct DeviceKey: Sendable, Equatable {
     /// The key in the Keychain; nil when this device has none yet. The Mac looks in both of its
     /// keychains, so a key stored by an ad hoc build is still found by a signed one.
     static func load() -> DeviceKey? {
+        read().key
+    }
+
+    /// The key and what the Keychain said: a key, or the status that kept it back, which is
+    /// errSecItemNotFound only when this device has none.
+    static func read() -> (key: DeviceKey?, status: OSStatus) {
+        var last: OSStatus = errSecItemNotFound
         for protected in stores {
             var q = item(protected: protected)
             q[kSecReturnData as String] = true
@@ -60,12 +67,13 @@ struct DeviceKey: Sendable, Equatable {
             let status = SecItemCopyMatching(q as CFDictionary, &out)
             if status == errSecSuccess, let raw = out as? Data,
                (try? Curve25519.Signing.PrivateKey(rawRepresentation: raw)) != nil {
-                return DeviceKey(raw: raw)
+                return (DeviceKey(raw: raw), status)
             }
+            last = status
             // the status, never the key: which keychain said what, for the log
             Logger(subsystem: "nl.w4j.doma", category: "keychain").notice("device key not loaded from \(protected ? "the data protection keychain" : "the login keychain", privacy: .public): \(status, privacy: .public)")
         }
-        return nil
+        return (nil, last)
     }
 
     /// Keeps the key in the Keychain in place of the one there: on this device only, readable
@@ -90,9 +98,16 @@ struct DeviceKey: Sendable, Equatable {
         throw KeyError.keychain(last)
     }
 
-    /// The key this device uses: the stored one, or a new one stored now.
-    static func loadOrMake() throws -> DeviceKey {
-        if let k = load() { return k }
+    /// The key this device uses: the stored one, or a new one stored now. A new one is made
+    /// only when the Keychain says there is none; any other answer (the phone locked since its
+    /// restart, an item that does not read as a key) is an error, so the key the family knows
+    /// this device by is never replaced by mistake.
+    static func loadOrMake(read: () -> (key: DeviceKey?, status: OSStatus) = DeviceKey.read) throws -> DeviceKey {
+        let (key, status) = read()
+        if let key { return key }
+        guard status == errSecItemNotFound else {
+            throw status == errSecSuccess ? KeyError.invalid : KeyError.keychain(status)
+        }
         let k = make()
         try k.save()
         return k

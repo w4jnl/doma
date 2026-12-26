@@ -20,6 +20,8 @@ struct CardsView: View {
     @State private var disarm: Task<Void, Never>?
     @State private var adding = false
     @State private var editing: CardRow?
+    /// This screen's claim on the syncer's polling.
+    @State private var pollToken = UUID()
 
     var body: some View {
         let all = CardsShown.ordered(cards?.value ?? [], session: session)
@@ -61,10 +63,10 @@ struct CardsView: View {
         .onAppear {
             observe()
             // a card's logo lands a moment after the card: sync as a list does while this is in front
-            session.syncer.setPolling(seconds: 5)
+            session.syncer.beginPolling(pollToken)
             session.syncer.kick()
         }
-        .onDisappear { session.syncer.setPolling(seconds: nil) }
+        .onDisappear { session.syncer.endPolling(pollToken) }
         .onChange(of: session.scope) { observe() }
     }
 

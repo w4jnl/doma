@@ -24,14 +24,36 @@ enum BackgroundRefresh {
     }
 
     /// One exchange on the main actor, where the task stays; the next run is asked for first.
+    /// When the system ends the time, the exchange under way is cancelled and the task is
+    /// completed then; it is completed once, whichever comes first.
     @MainActor private static func run(_ task: BGAppRefreshTask) {
         schedule()
-        let work = Task { @MainActor in
+        let once = Once { ok in task.setTaskCompleted(success: ok) }
+        Task { @MainActor in
             await Session.current?.syncer.sync()
             Session.current?.refreshBadge()
-            task.setTaskCompleted(success: true)
+            once.finish(true)
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = {
+            Task { @MainActor in
+                Session.current?.syncer.cancel()
+                once.finish(false)
+            }
+        }
+    }
+
+    /// Runs its closure the first time it is finished and never again.
+    @MainActor final class Once {
+        private var done: ((Bool) -> Void)?
+
+        init(_ done: @escaping (Bool) -> Void) {
+            self.done = done
+        }
+
+        func finish(_ ok: Bool) {
+            done?(ok)
+            done = nil
+        }
     }
 
     /// Asks for the next run, about 15 minutes out.

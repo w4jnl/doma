@@ -1,0 +1,197 @@
+// The syncer and the session against a stub transport: which 401 wipes and which does not, what
+// a refused event leaves behind, the polling's claims and its waits, an exchange stopped from
+// outside, a picture that will never go up, and what the session does at launch and when the
+// households are asked for again.
+import XCTest
+@testable import Doma
+
+@MainActor
+final class SyncerTests: XCTestCase {
+    let scope = Scope(serverID: "S1", householdID: "H1", personID: "pa")
+    var photos: URL!
+
+    /// What the stub saw, from whatever thread it answered on.
+    final class Seen: @unchecked Sendable {
+        var requests = 0
+        var sinces: [Int64] = []
+        var uploads = 0
+    }
+
+    nonisolated static let nothingNew = Data(#"{"households":[{"id":"H1","accepted":[],"rejected":[],"events":[],"next":0,"snapshot":null}]}"#.utf8)
+
+    override func setUp() async throws {
+        StubProtocol.handler = nil
+        StubProtocol.hang = false
+        // the session signs with the device's key, kept under the tests' own name
+        DeviceKey.forget()
+        _ = try DeviceKey.loadOrMake()
+        photos = FileManager.default.temporaryDirectory.appendingPathComponent("doma-syncer-" + ULID.make(), isDirectory: true)
+        PhotoFiles.overrideRoot = photos
+    }
+
+    override func tearDown() async throws {
+        StubProtocol.handler = nil
+        StubProtocol.hang = false
+        DeviceKey.forget()
+        PhotoFiles.overrideRoot = nil
+        try? FileManager.default.removeItem(at: photos)
+    }
+
+    /// A member of one household on one doma, with a list that is still in the outbox.
+    func session() throws -> Session {
+        let store = try DomaStore.inMemory()
+        try store.saveContext(ServerContext(serverID: "S1", baseURL: URL(string: "https://doma.example")!, credentialID: "C1", personID: "pa", displayName: "Jaro", createdAt: 1))
+        try store.upsertHousehold(HouseholdRow(serverID: "S1", id: "H1", name: "De Vries", timezone: "Europe/Amsterdam", stalenessDays: nil, role: "owner"))
+        let s = Session(store: store, transport: StubProtocol.session())
+        // straight into the store: the session's own record would start a sync of its own
+        try store.record(Kind.listCreated, ListPayload(listID: "L1", name: "Shopping", isDefault: true), scope: scope, clock: try XCTUnwrap(s.clock))
+        return s
+    }
+
+    // MARK: polling, waits, a stop
+
+    func testPollingRunsWhileAnyScreenWantsIt() throws {
+        let s = try session()
+        let list = UUID(), cards = UUID()
+        XCTAssertFalse(s.syncer.isPolling)
+        s.syncer.beginPolling(list)
+        s.syncer.beginPolling(cards)
+        // the list goes while the cards show: the cards still poll
+        s.syncer.endPolling(list)
+        XCTAssertTrue(s.syncer.isPolling)
+        s.syncer.endPolling(list)
+        XCTAssertTrue(s.syncer.isPolling, "letting go twice takes nobody else's claim")
+        s.syncer.beginPolling(cards)
+        s.syncer.endPolling(cards)
+        XCTAssertFalse(s.syncer.isPolling, "asking twice is one claim")
+    }
+
+    func testThePollWaitsLongerAfterEachFailure() async throws {
+        let s = try session()
+        XCTAssertEqual(s.syncer.pollInterval, 5)
+        StubProtocol.handler = { _ in (500, Data(), [:]) }
+        await s.syncer.sync()
+        XCTAssertEqual(s.syncer.pollInterval, 10)
+        await s.syncer.sync()
+        XCTAssertEqual(s.syncer.pollInterval, 20)
+        for _ in 0..<4 { await s.syncer.sync() }
+        XCTAssertEqual(s.syncer.pollInterval, 60, "never longer than a minute")
+        StubProtocol.handler = { _ in (200, Self.nothingNew, [:]) }
+        await s.syncer.sync()
+        XCTAssertEqual(s.syncer.pollInterval, 5)
+    }
+
+    func testRetryAfterIsHonoured() async throws {
+        let s = try session()
+        let seen = Seen()
+        StubProtocol.handler = { _ in
+            seen.requests += 1
+            return (429, Data(), ["Retry-After": "30"])
+        }
+        await s.syncer.sync()
+        XCTAssertEqual(seen.requests, 1)
+        await s.syncer.sync()
+        await s.syncer.sync()
+        XCTAssertEqual(seen.requests, 1, "asked to wait: nothing is sent")
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+        // half a minute on, the next one goes
+        s.syncer.now = { Date().addingTimeInterval(31) }
+        StubProtocol.handler = { _ in
+            seen.requests += 1
+            return (200, Self.nothingNew, [:])
+        }
+        await s.syncer.sync()
+        XCTAssertEqual(seen.requests, 2)
+    }
+
+    func testAnExchangeStoppedFromOutsideIsNoFailure() async throws {
+        let s = try session()
+        StubProtocol.hang = true
+        let run = Task { await s.syncer.sync() }
+        for _ in 0..<100 where !s.syncer.syncing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(s.syncer.syncing)
+        try await Task.sleep(for: .milliseconds(50))
+        s.syncer.cancel()
+        await run.value
+        XCTAssertFalse(s.syncer.syncing)
+        XCTAssertFalse(s.syncer.offline)
+        XCTAssertNil(s.syncer.lastError)
+        XCTAssertEqual(s.syncer.pollInterval, 5)
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+    }
+
+    // MARK: pictures
+
+    func testAPictureTheServerWillNeverKnowIsGivenUp() async throws {
+        let s = try session()
+        let seen = Seen()
+        StubProtocol.handler = { req in
+            if req.url?.path.hasPrefix("/photos/") == true {
+                seen.uploads += 1
+                return (404, Data(#"{"status":404,"title":"Not Found"}"#.utf8), [:])
+            }
+            return (200, Self.nothingNew, [:])
+        }
+        let clock = try XCTUnwrap(s.clock)
+        // one picture whose photo.added still waits, one whose event is gone
+        try PhotoFiles.savePending(Data([0xFF, 0xD8, 0xFF]), server: "S1", household: "H1", photoID: "WAITS")
+        try s.store.record(Kind.photoAdded, PhotoPayload(photoID: "WAITS", spotID: "SP1", bytes: 3, width: 1, height: 1), scope: scope, clock: clock)
+        try PhotoFiles.savePending(Data([0xFF, 0xD8, 0xFF]), server: "S1", household: "H1", photoID: "LOST")
+        for round in 1...PhotoFiles.lostAfterMisses {
+            XCTAssertEqual(PhotoFiles.pending(server: "S1").map(\.photoID), ["LOST", "WAITS"], "round \(round)")
+            await s.syncer.sync()
+        }
+        XCTAssertEqual(PhotoFiles.pending(server: "S1").map(\.photoID), ["WAITS"], "the one with no event behind it is dropped, the other waits on")
+        let before = seen.uploads
+        await s.syncer.sync()
+        XCTAssertEqual(seen.uploads, before + 1, "and is not sent again")
+        XCTAssertTrue(PhotoFiles.isLost(misses: 1, age: PhotoFiles.lostAfterSeconds + 1), "a day old is lost at the first such answer")
+        XCTAssertFalse(PhotoFiles.isLost(misses: 1, age: 60))
+    }
+
+    // MARK: the session
+
+    func testAStoreThatDoesNotOpenIsSaidAndNotReplaced() throws {
+        let broken = Session.live(path: { "/dev/null/doma.sqlite" })
+        XCTAssertNotNil(broken.storeProblem)
+        XCTAssertFalse(broken.hasHousehold)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("doma-live-" + ULID.make(), isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fine = Session.live(path: { dir.appendingPathComponent("doma.sqlite").path })
+        XCTAssertNil(fine.storeProblem)
+    }
+
+    /// The households are asked for while a join is under way: the answer does not know the
+    /// new one yet, and it stays; one that was here before and is not in the answer goes.
+    func testAJoinDuringTheMembershipRefreshSurvives() async throws {
+        let s = try session()
+        try s.store.upsertHousehold(HouseholdRow(serverID: "S1", id: "H3", name: "Left", timezone: "", stalenessDays: nil, role: "member"))
+        s.reload()
+        XCTAssertEqual(s.households.map(\.id).sorted(), ["H1", "H3"])
+        let store = s.store
+        StubProtocol.handler = { req in
+            if req.url?.path == "/api/v1/me" {
+                try? store.upsertHousehold(HouseholdRow(serverID: "S1", id: "H2", name: "Joined just now", timezone: "", stalenessDays: nil, role: "member"))
+                return (200, Data(#"{"person":{"id":"pa","display_name":"Jaro"},"memberships":[{"household_id":"H1","household_name":"De Vries","role":"owner"}]}"#.utf8), [:])
+            }
+            return (200, Data(#"{"members":[]}"#.utf8), [:])
+        }
+        await s.refreshMemberships()
+        XCTAssertEqual(s.households.map(\.id).sorted(), ["H1", "H2"])
+    }
+
+    /// A read that fails says nothing about what is there: the households stay and nothing is wiped.
+    func testAFailedReadOfTheHouseholdsWipesNothing() throws {
+        let s = try session()
+        try s.store.db.write { db in try db.execute(sql: "ALTER TABLE households RENAME TO households_away") }
+        XCTAssertThrowsError(try s.store.households(serverID: "S1"))
+        s.reload()
+        XCTAssertTrue(s.hasHousehold)
+        XCTAssertEqual(try s.store.contexts().count, 1)
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+        try s.store.db.write { db in try db.execute(sql: "ALTER TABLE households_away RENAME TO households") }
+        s.reload()
+        XCTAssertEqual(s.households.map(\.id), ["H1"])
+    }
+}

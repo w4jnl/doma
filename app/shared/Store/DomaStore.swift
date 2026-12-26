@@ -203,6 +203,11 @@ final class DomaStore: Sendable {
         }
     }
 
+    /// Whether a picture's photo.added still waits to go up.
+    static func outboxHoldsPhoto(_ db: Database, _ scope: Scope, photoID: String) throws -> Bool {
+        try outbox(db, scope, limit: -1).contains { $0.body["kind"]?.stringValue == Kind.photoAdded && $0.body["payload"]?["photo_id"]?.stringValue == photoID }
+    }
+
     func outboxCount(_ scope: Scope) throws -> Int {
         try db.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox WHERE server_id = ? AND household_id = ?", arguments: [scope.serverID, scope.householdID]) ?? 0

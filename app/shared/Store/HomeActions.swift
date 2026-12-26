@@ -295,6 +295,24 @@ enum PhotoFiles {
         try? FileManager.default.removeItem(at: p.url)
     }
 
+    /// How often the server may say it does not know a picture whose event is no longer waiting
+    /// before the file is given up, and how old such a file may get.
+    nonisolated static let lostAfterMisses = 3
+    nonisolated static let lostAfterSeconds: TimeInterval = 24 * 60 * 60
+
+    /// How long a pending file has waited.
+    nonisolated static func age(_ p: Pending, now: Date) -> TimeInterval {
+        let made = (try? FileManager.default.attributesOfItem(atPath: p.url.path))?[.creationDate] as? Date
+        return made.map { now.timeIntervalSince($0) } ?? 0
+    }
+
+    /// Whether a pending picture will never go up: its photo.added is not waiting in the outbox
+    /// any more, and the server has answered that it does not know the picture several times,
+    /// or the file is over a day old.
+    nonisolated static func isLost(misses: Int, age: TimeInterval) -> Bool {
+        misses >= lostAfterMisses || age > lostAfterSeconds
+    }
+
     nonisolated static func cache(_ data: Data, server: String, photoID: String, thumb: Bool) {
         let url = cacheURL(server: server, photoID: photoID, thumb: thumb)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

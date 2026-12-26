@@ -31,6 +31,9 @@ struct DomaApp: App {
             // sync when the person comes back to the app and when they leave it
             switch phase {
             case .active:
+                // the store did not open at launch (the phone was locked since its restart):
+                // try again now that the person is here
+                if session.storeProblem != nil { session = Session.live() }
                 if session.hasHousehold {
                     PushDelegate.enable()
                     Task {

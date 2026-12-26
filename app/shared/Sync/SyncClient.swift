@@ -129,8 +129,19 @@ struct SyncClient: Sendable {
     var baseURL: URL
     var key: DeviceKey
     var credentialID: String?
-    var session: URLSession = .shared
+    var session: URLSession = SyncClient.transport
     var now: @Sendable () -> Date = { Date() }
+
+    /// The one session every request to a family's doma goes through: nothing kept on disk (no
+    /// cache, no cookies), and a request that hears nothing for 15 s gives up, so an exchange
+    /// in the background ends within the time the system gives it.
+    static let transport: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
 
     static let headerCredential = "Doma-Credential"
     static let headerTimestamp = "Doma-Timestamp"
@@ -244,6 +255,8 @@ struct SyncClient: Sendable {
         } catch let e as ClientError {
             throw e
         } catch {
+            // stopped by the caller, not by the network: no failure to count
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw ClientError.transport(error.localizedDescription)
         }
     }
