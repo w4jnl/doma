@@ -92,4 +92,66 @@ final class FoldTests: XCTestCase {
         XCTAssertNil(fromSnapshot.tables.entries[0].clearedHLC)
         XCTAssertEqual(fromSnapshot.tables.flags.first?.state, "low")
     }
+
+    /// The household a snapshot phone starts from: a list, a home, melk (X) and karnemelk (Y),
+    /// each on the list and Y flagged, with or without Y already merged into X.
+    private func tidied(merged: Bool) throws -> MemStore {
+        func ev(_ id: String, _ wall: Int64, _ kind: String, _ payload: [String: JSONValue]) -> Event {
+            Event(id: id, personID: "pa", hlc: HLC(wall: wall, device: "a"), kind: kind, payload: .object(payload))
+        }
+        let full = MemStore()
+        try full.append(ev("l1", 900, Kind.listCreated, ["list_id": .string("L1"), "name": .string("Shopping"), "default": .bool(true)]))
+        try full.append(ev("h1", 901, Kind.homeCreated, ["home_id": .string("H1"), "name": .string("Gouda")]))
+        try full.append(ev("ix", 1000, Kind.itemNamed, ["item_id": .string("X"), "name": .string("melk")]))
+        try full.append(ev("iy", 1001, Kind.itemNamed, ["item_id": .string("Y"), "name": .string("karnemelk")]))
+        try full.append(ev("ex", 1002, Kind.entryAdded, ["list_id": .string("L1"), "item_id": .string("X")]))
+        try full.append(ev("ey", 1003, Kind.entryAdded, ["list_id": .string("L1"), "item_id": .string("Y"), "note": .string("1 l")]))
+        try full.append(ev("fy", 1004, Kind.flagSet, ["home_id": .string("H1"), "item_id": .string("Y"), "state": .string("low")]))
+        if merged {
+            try full.append(ev("m0", 1005, Kind.itemMerged, ["keep_id": .string("X"), "drop_id": .string("Y")]))
+        }
+        return full
+    }
+
+    /// Folds the later events on the full log and on a snapshot of it, and returns both.
+    private func later(_ full: MemStore, _ events: [Event]) throws -> (full: Tables, snapshot: Tables) {
+        let fromSnapshot = MemStore(base: full.tables)
+        for e in events {
+            try full.append(e)
+            try fromSnapshot.append(e)
+        }
+        return (full.tables, fromSnapshot.tables)
+    }
+
+    /// Tidying after a snapshot: two items the snapshot brought are merged by a later event,
+    /// and the snapshot phone merges them as every other phone does.
+    func testAMergeOfSnapshotItemsMerges() throws {
+        let merge = Event(id: "m1", personID: "pb", hlc: HLC(wall: 2000, device: "b"), kind: Kind.itemMerged, payload: .object(["keep_id": .string("X"), "drop_id": .string("Y")]))
+        let t = try later(tidied(merged: false), [merge])
+        XCTAssertEqual(t.snapshot.canonical, t.full.canonical)
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "Y" }?.mergedInto, "X")
+        XCTAssertEqual(t.snapshot.aliases, [ItemAlias(itemID: "X", normName: "karnemelk")])
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "X" }?.createdHLC, HLC(wall: 1000, device: "a"), "the kept item is still the one the snapshot brought")
+    }
+
+    /// An item another was merged into before the snapshot is renamed after it: the merge and
+    /// the alias stand.
+    func testARenameKeepsWhatWasMergedBeforeTheSnapshot() throws {
+        let rename = Event(id: "r1", personID: "pb", hlc: HLC(wall: 2000, device: "b"), kind: Kind.itemRenamed, payload: .object(["item_id": .string("X"), "name": .string("volle melk")]))
+        let t = try later(tidied(merged: true), [rename])
+        XCTAssertEqual(t.snapshot.canonical, t.full.canonical)
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "Y" }?.mergedInto, "X", "Y does not come back as its own item")
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "X" }?.name, "volle melk")
+        XCTAssertEqual(t.snapshot.aliases, [ItemAlias(itemID: "X", normName: "karnemelk")])
+    }
+
+    /// The same with Retire.
+    func testARetireKeepsWhatWasMergedBeforeTheSnapshot() throws {
+        let retire = Event(id: "a1", personID: "pb", hlc: HLC(wall: 2000, device: "b"), kind: Kind.itemArchived, payload: .object(["item_id": .string("X")]))
+        let t = try later(tidied(merged: true), [retire])
+        XCTAssertEqual(t.snapshot.canonical, t.full.canonical)
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "Y" }?.mergedInto, "X")
+        XCTAssertEqual(t.snapshot.items.first { $0.id == "X" }?.archivedAt, 2000)
+        XCTAssertEqual(t.snapshot.aliases, [ItemAlias(itemID: "X", normName: "karnemelk")])
+    }
 }

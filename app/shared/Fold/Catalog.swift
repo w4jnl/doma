@@ -150,16 +150,11 @@ enum Catalog {
         for it in old { oldRows[it.id] = it }
 
         let c = State()
-        // base: items the log does not know (a snapshot's), replayed as the events that made
-        // them, at their own stamps, among the log's events
-        var logged = Set<String>()
-        for ev in events {
-            let p = try ev.decode(ItemPayload.self)
-            for id in [p.itemID, p.keepID, p.dropID] {
-                if let id { logged.insert(id) }
-            }
-        }
-        let base = old.filter { !logged.contains($0.id) }
+        // base: items whose making the log does not hold (a snapshot's), replayed as the events
+        // that made them, at their own stamps, among the log's events. A later event that
+        // names such a row, a merge or a rename, builds on it and does not take its place
+        let stamps = Set(events.map(\.hlc))
+        let base = old.filter { !stamps.contains($0.createdHLC) }
         let baseIDs = Set(base.map(\.id))
         var pseudo = Set<String>()
         if !base.isEmpty {
