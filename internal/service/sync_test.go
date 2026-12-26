@@ -294,14 +294,14 @@ func TestSyncPagesAndSnapshots(t *testing.T) {
 	if n != 1 {
 		t.Errorf("snapshots after an unchanged run: %d", n)
 	}
-	// retention: with the clock two years on, the events the snapshot covers go
+	// the log is kept whole however old it is: the fold replays from it
 	svc.SetClock(func() time.Time { return time.Now().Add(2 * 365 * 24 * time.Hour) })
 	if err := svc.RunSnapshots(ctx); err != nil {
 		t.Fatal(err)
 	}
 	_ = svc.DB().Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE household_id = ?", h.ID).Scan(&n)
-	if n != 0 {
-		t.Errorf("events after retention: %d", n)
+	if n == 0 {
+		t.Error("the nightly job pruned the log")
 	}
 	var entries int
 	_ = svc.DB().Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM entries WHERE household_id = ?", h.ID).Scan(&entries)

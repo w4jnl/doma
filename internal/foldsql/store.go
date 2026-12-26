@@ -28,6 +28,18 @@ func New(ctx context.Context, q *db.Queries, householdID string) *Store {
 	return &Store{ctx: ctx, q: q, HouseholdID: householdID}
 }
 
+// own turns an upsert that changed no row into a payload error: the key
+// is taken by a row of another household, which the write leaves alone.
+func own(rows int64, err error) error {
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return fmt.Errorf("%w: the id belongs to another household", fold.ErrPayload)
+	}
+	return nil
+}
+
 // Append writes e to the log with the next seq and folds it. A duplicate
 // id is not an error: applied is false and nothing changes.
 func (s *Store) Append(e fold.Event, credentialID string, receivedAt int64) (seq int64, applied bool, err error) {
@@ -41,18 +53,43 @@ func (s *Store) AppendWith(through fold.Store, e fold.Event, credentialID string
 	if err != nil {
 		return 0, false, fmt.Errorf("next seq: %w", err)
 	}
+	if err := s.q.Savepoint(s.ctx); err != nil {
+		return 0, false, fmt.Errorf("savepoint: %w", err)
+	}
 	err = s.q.InsertEvent(s.ctx, db.InsertEventParams{
 		HouseholdID: s.HouseholdID, Seq: seq, ID: e.ID, PersonID: e.PersonID, CredentialID: credentialID,
 		Hlc: e.HLC.String(), Kind: e.Kind, Payload: string(e.Payload), ReceivedAt: receivedAt,
 	})
 	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return 0, false, nil
+		if rerr := s.q.RollbackTo(s.ctx); rerr != nil {
+			return 0, false, fmt.Errorf("rollback: %w", rerr)
 		}
-		return 0, false, fmt.Errorf("insert event: %w", err)
+		if !db.IsUniqueViolation(err) {
+			return 0, false, fmt.Errorf("insert event: %w", err)
+		}
+		// the id is taken: by this household's log, which is the same event again, or
+		// by another household's, which this one may not write over
+		n, herr := s.q.HasEvent(s.ctx, db.HasEventParams{HouseholdID: s.HouseholdID, ID: e.ID})
+		if herr != nil {
+			return 0, false, herr
+		}
+		if n == 0 {
+			return 0, false, fmt.Errorf("%w: %s: the event id is taken", fold.ErrPayload, e.ID)
+		}
+		return 0, false, nil
 	}
 	if err := fold.Apply(through, e); err != nil {
+		// an event the fold cannot use leaves no trace: not in the log, where every
+		// later replay would meet it, and not half-applied in the tables
+		if errors.Is(err, fold.ErrPayload) {
+			if rerr := s.q.RollbackTo(s.ctx); rerr != nil {
+				return 0, false, fmt.Errorf("rollback: %w", rerr)
+			}
+		}
 		return 0, false, err
+	}
+	if err := s.q.Release(s.ctx); err != nil {
+		return 0, false, fmt.Errorf("release: %w", err)
 	}
 	return seq, true, nil
 }
@@ -150,10 +187,10 @@ func (s *Store) Items() ([]fold.Item, error) {
 }
 
 func (s *Store) PutItem(it fold.Item) error {
-	return s.q.UpsertItem(s.ctx, db.UpsertItemParams{
+	return own(s.q.UpsertItem(s.ctx, db.UpsertItemParams{
 		ID: it.ID, HouseholdID: s.HouseholdID, Name: it.Name, NormName: it.NormName, Category: it.Category, LastUsedAt: it.LastUsedAt,
 		UseCount: it.UseCount, ArchivedAt: it.ArchivedAt, MergedInto: it.MergedInto, CreatedHlc: it.CreatedHLC.String(), UpdatedHlc: it.UpdatedHLC.String(),
-	})
+	}))
 }
 
 func (s *Store) ReplaceAliases(all []fold.Alias) error {
@@ -241,10 +278,10 @@ func (s *Store) PutList(l fold.List) error {
 	if l.IsDefault {
 		def = 1
 	}
-	return s.q.UpsertList(s.ctx, db.UpsertListParams{
+	return own(s.q.UpsertList(s.ctx, db.UpsertListParams{
 		ID: l.ID, HouseholdID: s.HouseholdID, Name: l.Name, Colour: l.Colour, OwnerPersonID: l.OwnerPersonID, Sort: l.Sort,
 		IsDefault: def, ArchivedAt: l.ArchivedAt, UpdatedHlc: strPtr(l.UpdatedHLC), Kind: l.Kind,
-	})
+	}))
 }
 
 func (s *Store) DefaultListID() (string, error) {
@@ -373,7 +410,7 @@ func (s *Store) Flag(homeID, itemID string) (*fold.Flag, error) {
 }
 
 func (s *Store) PutFlag(f fold.Flag) error {
-	return s.q.UpsertFlag(s.ctx, db.UpsertFlagParams{HouseholdID: s.HouseholdID, HomeID: f.HomeID, ItemID: f.ItemID, State: f.State, SetHlc: f.SetHLC.String(), SetBy: f.SetBy, Note: f.Note})
+	return own(s.q.UpsertFlag(s.ctx, db.UpsertFlagParams{HouseholdID: s.HouseholdID, HomeID: f.HomeID, ItemID: f.ItemID, State: f.State, SetHlc: f.SetHLC.String(), SetBy: f.SetBy, Note: f.Note}))
 }
 
 func (s *Store) DeleteFlag(homeID, itemID string) error {
@@ -389,7 +426,7 @@ func (s *Store) ReplaceProposals(homeID string, itemIDs []string, rows []fold.Pr
 		return err
 	}
 	for _, p := range rows {
-		if err := s.q.InsertProposal(s.ctx, db.InsertProposalParams{ID: p.ID, HouseholdID: s.HouseholdID, HomeID: p.HomeID, ItemID: p.ItemID, State: p.State, PhotoID: p.PhotoID, ProposedHlc: p.ProposedHLC.String(), ClosedHlc: strPtr(p.ClosedHLC)}); err != nil {
+		if err := own(s.q.InsertProposal(s.ctx, db.InsertProposalParams{ID: p.ID, HouseholdID: s.HouseholdID, HomeID: p.HomeID, ItemID: p.ItemID, State: p.State, PhotoID: p.PhotoID, ProposedHlc: p.ProposedHLC.String(), ClosedHlc: strPtr(p.ClosedHLC)})); err != nil {
 			return err
 		}
 	}
@@ -441,7 +478,7 @@ func (s *Store) Staple(homeID, itemID string) (*fold.Staple, error) {
 }
 
 func (s *Store) PutStaple(st fold.Staple) error {
-	return s.q.UpsertStaple(s.ctx, db.UpsertStapleParams{HouseholdID: s.HouseholdID, HomeID: st.HomeID, ItemID: st.ItemID, Sort: st.Sort, Section: st.Section, SectionHlc: strPtr(st.SectionHLC), AddedHlc: strPtr(st.AddedHLC), RemovedHlc: strPtr(st.RemovedHLC)})
+	return own(s.q.UpsertStaple(s.ctx, db.UpsertStapleParams{HouseholdID: s.HouseholdID, HomeID: st.HomeID, ItemID: st.ItemID, Sort: st.Sort, Section: st.Section, SectionHlc: strPtr(st.SectionHLC), AddedHlc: strPtr(st.AddedHLC), RemovedHlc: strPtr(st.RemovedHLC)}))
 }
 
 func (s *Store) DeleteStaplesForItems(itemIDs []string) error {
@@ -466,7 +503,7 @@ func (s *Store) Home(id string) (*fold.Home, error) {
 }
 
 func (s *Store) PutHome(h fold.Home) error {
-	return s.q.UpsertHome(s.ctx, db.UpsertHomeParams{ID: h.ID, HouseholdID: s.HouseholdID, Name: h.Name, Sort: h.Sort, ArchivedAt: h.ArchivedAt, UpdatedHlc: strPtr(h.UpdatedHLC)})
+	return own(s.q.UpsertHome(s.ctx, db.UpsertHomeParams{ID: h.ID, HouseholdID: s.HouseholdID, Name: h.Name, Sort: h.Sort, ArchivedAt: h.ArchivedAt, UpdatedHlc: strPtr(h.UpdatedHLC)}))
 }
 
 func (s *Store) Spot(id string) (*fold.Spot, error) {
@@ -485,7 +522,7 @@ func (s *Store) Spot(id string) (*fold.Spot, error) {
 }
 
 func (s *Store) PutSpot(sp fold.Spot) error {
-	return s.q.UpsertSpot(s.ctx, db.UpsertSpotParams{ID: sp.ID, HouseholdID: s.HouseholdID, HomeID: sp.HomeID, Name: sp.Name, Sort: sp.Sort, ArchivedAt: sp.ArchivedAt, UpdatedHlc: strPtr(sp.UpdatedHLC)})
+	return own(s.q.UpsertSpot(s.ctx, db.UpsertSpotParams{ID: sp.ID, HouseholdID: s.HouseholdID, HomeID: sp.HomeID, Name: sp.Name, Sort: sp.Sort, ArchivedAt: sp.ArchivedAt, UpdatedHlc: strPtr(sp.UpdatedHLC)}))
 }
 
 func (s *Store) PutPhoto(p fold.Photo) error {
@@ -516,7 +553,7 @@ func tripOf(r db.Trip) (fold.Trip, error) {
 }
 
 func (s *Store) PutTrip(t fold.Trip) error {
-	return s.q.UpsertTrip(s.ctx, db.UpsertTripParams{ID: t.ID, HouseholdID: s.HouseholdID, FromHomeID: t.FromHomeID, ToHomeID: t.ToHomeID, Date: t.Date, CreatedBy: t.CreatedBy, ListID: t.ListID, UpdatedHlc: strPtr(t.UpdatedHLC), ArrivedAt: t.ArrivedAt, CancelledAt: t.CancelledAt})
+	return own(s.q.UpsertTrip(s.ctx, db.UpsertTripParams{ID: t.ID, HouseholdID: s.HouseholdID, FromHomeID: t.FromHomeID, ToHomeID: t.ToHomeID, Date: t.Date, CreatedBy: t.CreatedBy, ListID: t.ListID, UpdatedHlc: strPtr(t.UpdatedHLC), ArrivedAt: t.ArrivedAt, CancelledAt: t.CancelledAt}))
 }
 
 // Tables reads every materialised table of the household, for tests and
@@ -551,10 +588,10 @@ func cardRow(r db.Card) (fold.Card, error) {
 }
 
 func (s *Store) PutCard(c fold.Card) error {
-	return s.q.UpsertCard(s.ctx, db.UpsertCardParams{
+	return own(s.q.UpsertCard(s.ctx, db.UpsertCardParams{
 		ID: c.ID, HouseholdID: s.HouseholdID, Name: c.Name, Colour: c.Colour, OwnerPersonID: c.OwnerPersonID, Format: c.Format,
 		Value: c.Value, Domain: c.Domain, LogoID: c.LogoID, LogoHlc: strPtr(c.LogoHLC), UpdatedHlc: strPtr(c.UpdatedHLC), ArchivedAt: c.ArchivedAt,
-	})
+	}))
 }
 
 func (s *Store) Tables() (fold.Tables, error) {

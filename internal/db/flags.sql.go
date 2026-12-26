@@ -178,11 +178,12 @@ func (q *Queries) ListStaples(ctx context.Context, householdID string) ([]Staple
 	return items, nil
 }
 
-const upsertFlag = `-- name: UpsertFlag :exec
+const upsertFlag = `-- name: UpsertFlag :execrows
 INSERT INTO flags (household_id, home_id, item_id, state, set_hlc, set_by, note)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(home_id, item_id) DO UPDATE SET
   state = excluded.state, set_hlc = excluded.set_hlc, set_by = excluded.set_by, note = excluded.note
+WHERE flags.household_id = excluded.household_id
 `
 
 type UpsertFlagParams struct {
@@ -195,8 +196,9 @@ type UpsertFlagParams struct {
 	Note        string
 }
 
-func (q *Queries) UpsertFlag(ctx context.Context, arg UpsertFlagParams) error {
-	_, err := q.db.ExecContext(ctx, upsertFlag,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertFlag(ctx context.Context, arg UpsertFlagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertFlag,
 		arg.HouseholdID,
 		arg.HomeID,
 		arg.ItemID,
@@ -205,14 +207,18 @@ func (q *Queries) UpsertFlag(ctx context.Context, arg UpsertFlagParams) error {
 		arg.SetBy,
 		arg.Note,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const upsertStaple = `-- name: UpsertStaple :exec
+const upsertStaple = `-- name: UpsertStaple :execrows
 INSERT INTO staples (household_id, home_id, item_id, sort, section, section_hlc, added_hlc, removed_hlc)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(home_id, item_id) DO UPDATE SET
   sort = excluded.sort, section = excluded.section, section_hlc = excluded.section_hlc, added_hlc = excluded.added_hlc, removed_hlc = excluded.removed_hlc
+WHERE staples.household_id = excluded.household_id
 `
 
 type UpsertStapleParams struct {
@@ -226,8 +232,9 @@ type UpsertStapleParams struct {
 	RemovedHlc  *string
 }
 
-func (q *Queries) UpsertStaple(ctx context.Context, arg UpsertStapleParams) error {
-	_, err := q.db.ExecContext(ctx, upsertStaple,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertStaple(ctx context.Context, arg UpsertStapleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertStaple,
 		arg.HouseholdID,
 		arg.HomeID,
 		arg.ItemID,
@@ -237,5 +244,8 @@ func (q *Queries) UpsertStaple(ctx context.Context, arg UpsertStapleParams) erro
 		arg.AddedHlc,
 		arg.RemovedHlc,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

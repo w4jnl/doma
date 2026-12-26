@@ -181,6 +181,49 @@ func visible(kind string, payload []byte, owners map[string]string, personID str
 	return true
 }
 
+// maxStampAhead is how far ahead of the server's clock an event's stamp may
+// be: room for a phone whose clock runs fast, not for one set to next year.
+const maxStampAhead = 24 * time.Hour
+
+// claims refuses a create that would change whose an existing list or card
+// is, and a default list from a device: the owner is fixed by the first
+// create and the default list is made with the household.
+func claims(fs *foldsql.Store, kind string, payload []byte) (string, error) {
+	var p struct {
+		ListID        string  `json:"list_id"`
+		CardID        string  `json:"card_id"`
+		OwnerPersonID *string `json:"owner_person_id"`
+		Default       bool    `json:"default"`
+	}
+	if (kind != "list.created" && kind != "card.added") || json.Unmarshal(payload, &p) != nil {
+		return "", nil
+	}
+	same := func(have *string) bool {
+		return (have == nil) == (p.OwnerPersonID == nil) && (have == nil || *have == *p.OwnerPersonID)
+	}
+	if kind == "list.created" {
+		if p.Default {
+			return "the first list is made with the household", nil
+		}
+		l, err := fs.List(p.ListID)
+		if err != nil || l == nil {
+			return "", err
+		}
+		if !same(l.OwnerPersonID) {
+			return "the list exists and is not this person's to take", nil
+		}
+		return "", nil
+	}
+	c, err := fs.Card(p.CardID)
+	if err != nil || c == nil {
+		return "", err
+	}
+	if !same(c.OwnerPersonID) {
+		return "the card exists and is not this person's to take", nil
+	}
+	return "", nil
+}
+
 // notYours is the rejection for an event on another person's list or card.
 func notYours(kind string) string {
 	if strings.HasPrefix(kind, "card.") {
@@ -218,8 +261,20 @@ func (s *Service) syncHousehold(ctx context.Context, v *events.Validator, person
 				res.Rejected = append(res.Rejected, Rejected{ID: in.ID, Reason: err.Error()})
 				continue
 			}
+			if h.Wall > s.nowMs()+maxStampAhead.Milliseconds() {
+				// a stamp from the future would win every last-writer rule until the clock
+				// caught up with it
+				res.Rejected = append(res.Rejected, Rejected{ID: in.ID, Reason: "the stamp is more than a day ahead of now"})
+				continue
+			}
 			if !visible(in.Kind, in.Payload, owners, personID) {
 				res.Rejected = append(res.Rejected, Rejected{ID: in.ID, Reason: notYours(in.Kind)})
+				continue
+			}
+			if reason, err := claims(fs, in.Kind, in.Payload); err != nil {
+				return err
+			} else if reason != "" {
+				res.Rejected = append(res.Rejected, Rejected{ID: in.ID, Reason: reason})
 				continue
 			}
 			if in.Kind == "member.removed" || in.Kind == "device.revoked" {

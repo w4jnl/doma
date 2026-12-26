@@ -69,26 +69,6 @@ func (q *Queries) CountHouseholds(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const deleteEventsBefore = `-- name: DeleteEventsBefore :execrows
-DELETE FROM events WHERE household_id = ? AND seq <= ? AND received_at < ?
-`
-
-type DeleteEventsBeforeParams struct {
-	HouseholdID string
-	Seq         int64
-	ReceivedAt  int64
-}
-
-// Retention: events at or below the newest snapshot that were received
-// before the cutoff.
-func (q *Queries) DeleteEventsBefore(ctx context.Context, arg DeleteEventsBeforeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteEventsBefore, arg.HouseholdID, arg.Seq, arg.ReceivedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteSnapshot = `-- name: DeleteSnapshot :exec
 DELETE FROM snapshots WHERE household_id = ? AND seq = ?
 `

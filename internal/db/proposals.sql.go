@@ -42,12 +42,13 @@ func (q *Queries) DeleteProposalsForKey(ctx context.Context, arg DeleteProposals
 	return err
 }
 
-const insertProposal = `-- name: InsertProposal :exec
+const insertProposal = `-- name: InsertProposal :execrows
 INSERT INTO proposals (id, household_id, home_id, item_id, state, photo_id, proposed_hlc, closed_hlc)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   home_id = excluded.home_id, item_id = excluded.item_id, state = excluded.state, photo_id = excluded.photo_id,
   proposed_hlc = excluded.proposed_hlc, closed_hlc = excluded.closed_hlc
+WHERE proposals.household_id = excluded.household_id
 `
 
 type InsertProposalParams struct {
@@ -61,8 +62,9 @@ type InsertProposalParams struct {
 	ClosedHlc   *string
 }
 
-func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) error {
-	_, err := q.db.ExecContext(ctx, insertProposal,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertProposal,
 		arg.ID,
 		arg.HouseholdID,
 		arg.HomeID,
@@ -72,7 +74,10 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 		arg.ProposedHlc,
 		arg.ClosedHlc,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listProposals = `-- name: ListProposals :many

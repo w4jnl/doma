@@ -21,8 +21,15 @@ for table in $household_tables; do
       function inspect() {
         lower = tolower(block)
         if (lower ~ /-- tenancy: root/) return
-        if (lower ~ ("(from|update|into|join)[[:space:]]+" tbl "([[:space:]]|$|\\()") && lower !~ /household_id/) {
+        if (lower !~ ("(from|update|into|join)[[:space:]]+" tbl "([[:space:]]|$|\\()")) return
+        if (lower !~ /household_id/) {
           printf "%s: %s touches %s without household_id\n", file, name, tbl
+          exit_code = 1
+        }
+        # an upsert whose key does not hold the household would rewrite the row of
+        # another household that has the same id
+        if (lower ~ /do update/ && lower !~ /on conflict[[:space:]]*\([^)]*household_id/ && lower !~ /excluded\.household_id/) {
+          printf "%s: %s upserts %s by a key without the household and does not check it\n", file, name, tbl
           exit_code = 1
         }
       }

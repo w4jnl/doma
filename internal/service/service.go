@@ -33,10 +33,10 @@ type Config struct {
 	StalenessDays    int
 	MaxEventsPerSync int
 	ReplayLimit      int
-	// SnapshotsDir holds the nightly snapshots; EventsDays and
-	// SnapshotsKept drive retention.
+	// SnapshotsDir holds the nightly snapshots and SnapshotsKept is how
+	// many a household keeps. The log itself is never pruned: the fold
+	// replays a list's rows and the catalog from it.
 	SnapshotsDir  string
-	EventsDays    int
 	SnapshotsKept int
 	// PhotosDir holds the photos; MaxUploadBytes caps one upload and
 	// PhotosPerSpot is how many a spot keeps.
@@ -93,9 +93,6 @@ func New(d *db.DB, cfg Config, log *slog.Logger) *Service {
 	}
 	if cfg.ReplayLimit <= 0 {
 		cfg.ReplayLimit = 5000
-	}
-	if cfg.EventsDays <= 0 {
-		cfg.EventsDays = 365
 	}
 	if cfg.SnapshotsKept <= 0 {
 		cfg.SnapshotsKept = 2

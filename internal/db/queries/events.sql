@@ -5,6 +5,10 @@ SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE household_id = ?;
 INSERT INTO events (household_id, seq, id, person_id, credential_id, hlc, kind, payload, received_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: HasEvent :one
+-- Whether this household's log already holds the event, when an insert met a taken id.
+SELECT COUNT(*) FROM events WHERE household_id = ? AND id = ?;
+
 -- name: EventsSince :many
 SELECT * FROM events WHERE household_id = ? AND seq > ? ORDER BY seq LIMIT ?;
 

@@ -74,12 +74,13 @@ func (q *Queries) ListTrips(ctx context.Context, householdID string) ([]Trip, er
 	return items, nil
 }
 
-const upsertTrip = `-- name: UpsertTrip :exec
+const upsertTrip = `-- name: UpsertTrip :execrows
 INSERT INTO trips (id, household_id, from_home_id, to_home_id, date, created_by, list_id, updated_hlc, arrived_at, cancelled_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   from_home_id = excluded.from_home_id, to_home_id = excluded.to_home_id, date = excluded.date, created_by = excluded.created_by,
   list_id = excluded.list_id, updated_hlc = excluded.updated_hlc, arrived_at = excluded.arrived_at, cancelled_at = excluded.cancelled_at
+WHERE trips.household_id = excluded.household_id
 `
 
 type UpsertTripParams struct {
@@ -95,8 +96,9 @@ type UpsertTripParams struct {
 	CancelledAt *int64
 }
 
-func (q *Queries) UpsertTrip(ctx context.Context, arg UpsertTripParams) error {
-	_, err := q.db.ExecContext(ctx, upsertTrip,
+// A row with this key in another household is left alone: no row changes.
+func (q *Queries) UpsertTrip(ctx context.Context, arg UpsertTripParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertTrip,
 		arg.ID,
 		arg.HouseholdID,
 		arg.FromHomeID,
@@ -108,5 +110,8 @@ func (q *Queries) UpsertTrip(ctx context.Context, arg UpsertTripParams) error {
 		arg.ArrivedAt,
 		arg.CancelledAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

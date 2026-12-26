@@ -13,11 +13,6 @@ DELETE FROM snapshots WHERE household_id = ? AND seq = ?;
 -- name: GetSnapshot :one
 SELECT * FROM snapshots WHERE household_id = ? AND seq = ?;
 
--- name: DeleteEventsBefore :execrows
--- Retention: events at or below the newest snapshot that were received
--- before the cutoff.
-DELETE FROM events WHERE household_id = ? AND seq <= ? AND received_at < ?;
-
 -- name: LastSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM events WHERE household_id = ?;
 
