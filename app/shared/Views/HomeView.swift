@@ -31,8 +31,7 @@ struct HomeView: View {
     /// The field under the strip: a new spot, or the spot being renamed.
     @State private var spotField: SpotField?
     @State private var spotText = ""
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
     /// The section the bar adds to, from a header's +; nil is none, as a home without sections.
     @State private var target: String?
     @State private var untarget: Task<Void, Never>?
@@ -103,7 +102,7 @@ struct HomeView: View {
                         } else if moving == row.itemID {
                             moveRow(row, sections: sections)
                         } else {
-                            stapleRow(row, sections: sections)
+                            stapleRow(row, sections: sections, among: entries, hidden: hidden)
                         }
                     }
                 }
@@ -128,7 +127,7 @@ struct HomeView: View {
                         flagRow(row)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 Button("Make a staple") { try? HomeActions.addStaple(itemID: row.itemID, home: homeID, in: session) }
-                                    .tint(Tokens.accent)
+                                    .tint(SwipeTint.edit)
                             }
                     }
                 } header: {
@@ -288,15 +287,7 @@ struct HomeView: View {
     /// The accent disc and the field with no box.
     private var addField: some View {
         HStack(spacing: Tokens.space3) {
-            ZStack {
-                Circle()
-                    .fill(Tokens.accent)
-                    .frame(width: Tokens.space5, height: Tokens.space5)
-                Image(systemName: "plus")
-                    .font(.footnote.bold())
-                    .foregroundStyle(Tokens.onAccent)
-            }
-            .accessibilityHidden(true)
+            AddDisc(empty: text.trimmingCharacters(in: .whitespaces).isEmpty, add: addTyped) { fieldFocused = true }
             TextField(addPrompt, text: $text, selection: $selection)
                 .accessibilityIdentifier("new-staple")
                 .textFieldStyle(.plain)
@@ -487,7 +478,7 @@ struct HomeView: View {
             Button {
                 spotShown = spot
             } label: {
-                SpotThumb(spot: spot, size: Tokens.thumb, named: arming != spot.id)
+                SpotThumb(spot: spot, size: Tokens.thumb, named: arming.armed != spot.id)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("spot-" + spot.name)
@@ -496,25 +487,15 @@ struct HomeView: View {
                     spotText = spot.name
                     spotField = .rename(spot.id)
                 }
-                Button("Remove", role: .destructive) { arm(spot.id) }
+                Button("Remove", role: .destructive) { arming.arm(spot.id) }
             }
-            if arming == spot.id {
-                Button {
-                    arming = nil
-                    disarm?.cancel()
+            if arming.armed == spot.id {
+                ArmedPill(title: "Really remove?", font: .caption, arming: arming) {
                     try? HomeActions.archiveSpot(spot.id, in: session)
-                } label: {
-                    Text("Really remove?")
-                        .font(.caption)
-                        .foregroundStyle(Tokens.onOut)
-                        .padding(.horizontal, Tokens.space2)
-                        .padding(.vertical, Tokens.space1)
-                        .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
                 }
-                .buttonStyle(.borderless)
             }
         }
-        .animation(Motion.of(reduceMotion, Motion.quick), value: arming == spot.id)
+        .animation(Motion.of(reduceMotion, Motion.quick), value: arming.armed == spot.id)
     }
 
     /// The field under the strip: a new spot's name, or a spot's new name.
@@ -556,16 +537,27 @@ struct HomeView: View {
 
     /// A staple: the flag row with Rename, Move to and Remove on a swipe; a long press drags it
     /// into place, as on a list, and past a header into that section.
-    private func stapleRow(_ row: FlagRow, sections: [String]) -> some View {
+    private func stapleRow(_ row: FlagRow, sections: [String], among entries: [StapleEntry], hidden: [FlagRow]) -> some View {
         flagRow(row)
+            // a drag has no hands under VoiceOver: the same move, one place at a time
+            .accessibilityAction(named: Text("Move up")) { step(row, by: -1, among: entries, hidden: hidden) }
+            .accessibilityAction(named: Text("Move down")) { step(row, by: 1, among: entries, hidden: hidden) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Remove", role: .destructive) { arm(row.itemID) }
-                    .tint(Tokens.out)
+                Button("Remove", role: .destructive) { arming.arm(row.itemID) }
+                    .tint(SwipeTint.remove)
                 Button("Move to") { moving = row.itemID }
-                    .tint(Tokens.inkMuted)
+                    .tint(SwipeTint.quiet)
                 Button("Rename") { startRename(row) }
-                    .tint(Tokens.accent)
+                    .tint(SwipeTint.edit)
             }
+    }
+
+    /// One place up or down among the rows as they are shown, past a header into its section.
+    private func step(_ row: FlagRow, by: Int, among entries: [StapleEntry], hidden: [FlagRow]) {
+        guard let i = entries.firstIndex(where: { if case .row(let r) = $0 { return r.itemID == row.itemID } else { return false } }) else { return }
+        let to = by < 0 ? i - 1 : i + 2
+        guard to >= 0, to <= entries.count else { return }
+        try? HomeActions.moveStaples(entries, from: IndexSet(integer: i), to: to, hidden: hidden, home: homeID, in: session)
     }
 
     // MARK: Sections
@@ -739,16 +731,28 @@ struct HomeView: View {
                 }
             }
             Spacer(minLength: Tokens.space2)
-            Button("Accept") { try? HomeActions.accept(p, home: homeID, in: session) }
-                .buttonStyle(.borderless)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Tokens.accent)
-                .accessibilityIdentifier("accept-" + p.name)
-            Button("Keep") { try? HomeActions.decline(p, home: homeID, in: session) }
-                .buttonStyle(.borderless)
-                .font(.subheadline)
-                .foregroundStyle(Tokens.inkMuted)
-                .accessibilityIdentifier("keep-" + p.name)
+            Button {
+                try? HomeActions.accept(p, home: homeID, in: session)
+            } label: {
+                Text("Accept")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Tokens.accent)
+                    .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("accept-" + p.name)
+            Button {
+                try? HomeActions.decline(p, home: homeID, in: session)
+            } label: {
+                Text("Keep")
+                    .font(.subheadline)
+                    .foregroundStyle(Tokens.inkMuted)
+                    .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("keep-" + p.name)
         }
         .frame(minHeight: ListView.rowHeight)
         .listRowBackground(Tokens.ground)
@@ -785,65 +789,59 @@ struct HomeView: View {
         .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
     }
 
+    /// A flag's row: the name and, at its end, the flag as glyph and word behind a menu, the
+    /// armed Remove, or, for a staple nobody has answered for, the three answers as glyph and
+    /// word, which go under the name when the row is too narrow for both.
     @ViewBuilder
     private func flagRow(_ row: FlagRow) -> some View {
-        HStack(spacing: Tokens.space3) {
-            Text(row.name)
-                .foregroundStyle(Tokens.ink)
-            Spacer(minLength: Tokens.space2)
-            if arming == row.itemID {
-                Button {
-                    arming = nil
-                    disarm?.cancel()
-                    try? HomeActions.removeStaple(itemID: row.itemID, home: homeID, in: session)
-                } label: {
-                    Text("Really remove?")
-                        .font(.footnote)
-                        .foregroundStyle(Tokens.onOut)
-                        .padding(.horizontal, Tokens.space2)
-                        .padding(.vertical, Tokens.space1)
-                        .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
-                }
-                .buttonStyle(.borderless)
-            } else if row.state == .unknown, row.isStaple {
-                // nobody has said: the three answers in the row
-                HStack(spacing: Tokens.space1) {
-                    ForEach(FlagState.settable, id: \.self) { s in
-                        Button {
-                            try? HomeActions.setFlag(s, home: homeID, item: row.itemID, in: session)
-                        } label: {
-                            FlagMark(state: s, word: false)
-                                .padding(.horizontal, Tokens.space2)
-                                .padding(.vertical, Tokens.space1)
-                                .background(Tokens.surfaceSunk, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(s.word))
-                        .accessibilityIdentifier("flag-\(s.rawValue)-" + row.name)
+        let name = Text(row.name).foregroundStyle(Tokens.ink)
+        Group {
+            if arming.armed != row.itemID, row.state == .unknown, row.isStaple {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Tokens.space3) {
+                        name
+                        Spacer(minLength: Tokens.space2)
+                        answers(row)
                     }
+                    VStack(alignment: .leading, spacing: 0) {
+                        name
+                            .padding(.top, Tokens.space2)
+                        answers(row)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text("Still there?"))
             } else {
-                Menu {
-                    ForEach(FlagState.settable, id: \.self) { s in
-                        Button {
-                            try? HomeActions.setFlag(s, home: homeID, item: row.itemID, in: session)
+                HStack(spacing: Tokens.space3) {
+                    name
+                    Spacer(minLength: Tokens.space2)
+                    if arming.armed == row.itemID {
+                        ArmedPill(title: "Really remove?", arming: arming) {
+                            try? HomeActions.removeStaple(itemID: row.itemID, home: homeID, in: session)
+                        }
+                    } else {
+                        Menu {
+                            ForEach(FlagState.settable, id: \.self) { s in
+                                Button {
+                                    try? HomeActions.setFlag(s, home: homeID, item: row.itemID, in: session)
+                                } label: {
+                                    Label { Text(s.word) } icon: { s.symbol.image }
+                                }
+                            }
                         } label: {
-                            Label { Text(s.word) } icon: { s.symbol.image }
+                            HStack(spacing: Tokens.space2) {
+                                if row.ageShown, let at = row.setAt {
+                                    RelativeText(millis: at)
+                                }
+                                FlagMark(state: row.state)
+                            }
+                            .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH, alignment: .trailing)
+                            .contentShape(Rectangle())
                         }
-                    }
-                } label: {
-                    HStack(spacing: Tokens.space2) {
-                        if row.ageShown, let at = row.setAt {
-                            RelativeText(millis: at)
-                        }
-                        FlagMark(state: row.state)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("flag-" + row.name)
                     }
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("flag-" + row.name)
             }
         }
         .frame(minHeight: ListView.rowHeight)
@@ -851,9 +849,34 @@ struct HomeView: View {
         .listRowBackground(Tokens.ground)
         .listRowSeparatorTint(Tokens.line)
         .listRowInsets(EdgeInsets(top: 0, leading: Tokens.space4, bottom: 0, trailing: Tokens.space4))
-        .animation(Motion.of(reduceMotion, Motion.quick), value: arming == row.itemID)
+        .animation(Motion.of(reduceMotion, Motion.quick), value: arming.armed == row.itemID)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibility(row))
+    }
+
+    /// Still there? Nobody has said: the three answers in the row, each a glyph and its word
+    /// under a thumb.
+    private func answers(_ row: FlagRow) -> some View {
+        HStack(spacing: Tokens.space2) {
+            ForEach(FlagState.settable, id: \.self) { s in
+                Button {
+                    try? HomeActions.setFlag(s, home: homeID, item: row.itemID, in: session)
+                } label: {
+                    FlagMark(state: s)
+                        .padding(.horizontal, Tokens.space3)
+                        .frame(minHeight: Tokens.controlH)
+                        .background(Tokens.surfaceSunk, in: Capsule())
+                        .frame(minHeight: Tokens.rowH)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(s.word))
+                .accessibilityIdentifier("flag-\(s.rawValue)-" + row.name)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Still there?"))
     }
 
     private func accessibility(_ row: FlagRow) -> Text {
@@ -863,14 +886,6 @@ struct HomeView: View {
         return Text("\(Text(row.state.word)), \(row.name)")
     }
 
-    private func arm(_ id: String) {
-        arming = id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == id { arming = nil }
-        }
-    }
 }
 
 /// A flag as glyph and word in its colour; never colour alone.

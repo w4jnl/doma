@@ -124,8 +124,9 @@ struct HomesView: View {
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Archive") { arm(card) }
+                    .tint(SwipeTint.quiet)
                 Button("Rename") { startRename(card) }
-                    .tint(Tokens.accent)
+                    .tint(SwipeTint.edit)
             }
         }
     }
