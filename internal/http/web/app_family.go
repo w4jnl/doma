@@ -103,7 +103,7 @@ func (h *Web) renderFamily(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = d
 	h.render(w, status, "app_family", p)
 }

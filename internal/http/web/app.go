@@ -122,7 +122,7 @@ func (h *Web) memberPage(r *http.Request, sess *auth.Session, sc domain.Scope, t
 	if err != nil {
 		return page{}, err
 	}
-	p := page{Lang: h.lang(r), Title: title, Member: true, Nav: nav, CSRF: sess.CSRF, Households: hs, Household: sc.HouseholdID, Live: true, Lists: lists}
+	p := page{Lang: h.lang(r), Title: title, Member: true, Nav: nav, CSRF: sess.CSRF, Households: hs, Household: sc.HouseholdID, Live: true, Lists: lists, Posted: r.PostForm, Path: r.URL.RequestURI()}
 	if hh, err := h.svc.Household(r.Context(), sc); err == nil {
 		if zone, err := time.LoadLocation(hh.Timezone); err == nil {
 			p.Zone = zone

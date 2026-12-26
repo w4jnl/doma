@@ -76,7 +76,7 @@ func (h *Web) renderTrips(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		now = now.In(p.Zone)
 	}
 	d.Today = now.Format("2006-01-02")
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = d
 	h.render(w, status, "app_trips", p)
 }
@@ -120,7 +120,7 @@ func (h *Web) appTrip(w http.ResponseWriter, r *http.Request, sess *auth.Session
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = tripData{Base: "/app/h/" + sc.HouseholdID, Page: "/app/h/" + sc.HouseholdID + "/trip/" + view.Trip.ID, View: view, Arm: r.URL.Query().Get("arm")}
 	h.render(w, http.StatusOK, "app_trip", p)
 }

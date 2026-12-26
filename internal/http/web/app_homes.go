@@ -47,7 +47,7 @@ func (h *Web) renderHomes(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	p.Data = homesData{Base: "/app/h/" + sc.HouseholdID, Homes: homes, Error: problem}
 	h.render(w, status, "app_homes", p)
 }
@@ -89,7 +89,7 @@ func (h *Web) renderHome(w http.ResponseWriter, r *http.Request, sess *auth.Sess
 		h.fail(w, r, err)
 		return
 	}
-	p.Live = false
+	p.Hears = r.Method == http.MethodGet
 	var sections []string
 	for _, g := range view.Groups {
 		if g.Name != "" {

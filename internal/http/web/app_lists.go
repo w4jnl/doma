@@ -29,18 +29,14 @@ func (h *Web) appLists(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 }
 
 func (h *Web) renderLists(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope, status int, problem string) {
-	lists, err := h.svc.WebLists(r.Context(), sc)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
 	p, err := h.memberPage(r, sess, sc, "Lists", "lists")
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	p.Passkeys = h.svc.PasskeysEnabled()
-	p.Data = listsData{Base: "/app/h/" + sc.HouseholdID, Lists: lists, OfferPasskey: h.offerPasskey(r, sess), Error: problem}
+	// the sidebar's lists are the page's too: read once
+	p.Data = listsData{Base: "/app/h/" + sc.HouseholdID, Lists: p.Lists, OfferPasskey: h.offerPasskey(r, sess), Error: problem}
 	h.render(w, status, "app_lists", p)
 }
 

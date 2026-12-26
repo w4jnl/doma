@@ -42,7 +42,9 @@
   </aside>
   <main class="dm-main" id="main" tabindex="-1">
     <p class="dm-error dm-trouble" id="trouble" role="status" hidden>{{t "doma cannot be reached just now. What you do may not be kept; try again in a moment."}}</p>
+    <div id="page"{{if .Hears}} hx-get="{{.Path}}" hx-trigger="doma:changed from:body" hx-select="#page" hx-swap="outerHTML"{{end}}>
     {{template "content" .}}
+    </div>
   </main>
 </div>
 {{else if .Bare}}

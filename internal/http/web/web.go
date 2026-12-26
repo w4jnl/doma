@@ -337,6 +337,14 @@ type page struct {
 	Lang string
 	// Zone is the household's time zone, in which a member's page writes days.
 	Zone *time.Location
+	// Hears is set on a member's page that reads itself again when the household
+	// changes (a home, a trip, the family, the history); Path is where it asks.
+	// A list hears through its own rows instead.
+	Hears bool
+	Path  string
+	// Posted is the form the request carried, so a page that comes back with a
+	// refusal still holds what was typed and chosen.
+	Posted url.Values
 }
 
 // Day is a moment as a day in the household's time zone: 2 Jan 2006, the
