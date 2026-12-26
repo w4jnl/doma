@@ -1,8 +1,10 @@
 // Syncer moves the outbox up and the log down (docs/design.md, Client side): on foreground,
 // 300 ms after an outbox write, every 10 s while a list screen is visible and every 5 s in shop
 // mode, on a silent push, and on the background refresh, one request per server. A failure
-// is one small offline badge; the next sync catches up. A 401 means this device is revoked
-// there, and the store for that server is wiped.
+// is one small offline badge; the next sync catches up. Only a 401 whose problem document says
+// "revoked" means this device is revoked there, and the store for that server is wiped; a 401
+// for a wrong clock says so in Settings, and any other 401 (a proxy's, a replay) is a failure
+// like the rest: nothing on the device is touched.
 import Foundation
 import Observation
 
@@ -177,12 +179,23 @@ final class Syncer {
             } catch is CancellationError {
                 // stopped from outside: no word on how the family's doma is doing
                 return
-            } catch ClientError.unauthorized {
-                // this device is revoked there: that server's store goes; with no other, the
-                // app returns to Scan
+            } catch ClientError.unauthorized(let p) where p?.type == Self.problemRevoked {
+                // this device is revoked there, in the server's own words: that server's store
+                // goes; with no other, the app returns to Scan
                 byServer[server.serverID] = nil
                 revoked(server.serverID)
                 continue
+            } catch ClientError.unauthorized(let p) {
+                // any other 401 keeps everything: a clock more than five minutes off is said in
+                // the family's words, the rest (a proxy's answer, a replay) is a failed exchange
+                ok = false
+                lost = true
+                status.failures += 1
+                status.offline = status.failures >= 2
+                status.lastError = p?.type == Self.problemClock
+                    ? String(localized: "This phone's date and time look wrong. Check them in Settings.")
+                    : p?.message ?? "Unexpected answer (401)"
+                problem = problem ?? status.lastError
             } catch ClientError.rateLimited(let wait) {
                 ok = false
                 notBefore = max(notBefore ?? .distantPast, now().addingTimeInterval(wait))
@@ -292,6 +305,11 @@ final class Syncer {
         }
         return sentAny
     }
+
+    /// The problem types a 401 carries (internal/auth): the key is unknown or revoked, or the
+    /// request's time is more than five minutes from the server's.
+    static let problemRevoked = "revoked"
+    static let problemClock = "clock"
 
     private struct MemberRemoved: Decodable {
         var personID: String

@@ -48,6 +48,51 @@ final class SyncerTests: XCTestCase {
         return s
     }
 
+    // MARK: 401
+
+    func testA401ThatSaysRevokedWipesThatDoma() async throws {
+        let s = try session()
+        StubProtocol.handler = { _ in (401, Data(#"{"type":"revoked","title":"Unauthorized","status":401,"detail":"This device is no longer part of the family."}"#.utf8), [:]) }
+        await s.syncer.sync()
+        XCTAssertTrue(try s.store.contexts().isEmpty, "the server said revoked: its store goes")
+        XCTAssertFalse(s.hasHousehold)
+        XCTAssertEqual(try s.store.outboxCount(scope), 0)
+        XCTAssertEqual(try s.store.tables(scope), Tables())
+    }
+
+    func testA401ForAWrongClockKeepsEverythingAndSaysSo() async throws {
+        let s = try session()
+        StubProtocol.handler = { _ in (401, Data(#"{"type":"clock","title":"Unauthorized","status":401,"detail":"timestamp out of range"}"#.utf8), [:]) }
+        await s.syncer.sync()
+        XCTAssertEqual(try s.store.contexts().count, 1)
+        XCTAssertTrue(s.hasHousehold)
+        XCTAssertEqual(try s.store.outboxCount(scope), 1, "what was not sent still waits")
+        XCTAssertEqual(try s.store.tables(scope).lists.map(\.name), ["Shopping"])
+        XCTAssertEqual(s.syncer.lastError, "This phone's date and time look wrong. Check them in Settings.")
+        XCTAssertEqual(s.syncer.status(for: "S1").lastError, s.syncer.lastError)
+        XCTAssertFalse(s.syncer.offline, "one failed exchange is no badge yet")
+        await s.syncer.sync()
+        XCTAssertTrue(s.syncer.offline, "the second in a row is")
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+    }
+
+    func testA401ThatIsNoProblemDocumentKeepsEverything() async throws {
+        let s = try session()
+        // a proxy in front of the family's doma answering with its own page
+        StubProtocol.handler = { _ in (401, Data("<html><body>Sign in</body></html>".utf8), ["Content-Type": "text/html"]) }
+        await s.syncer.sync()
+        XCTAssertEqual(try s.store.contexts().count, 1)
+        XCTAssertTrue(s.hasHousehold)
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+        XCTAssertEqual(try s.store.tables(scope).lists.map(\.name), ["Shopping"])
+        XCTAssertNotNil(s.syncer.lastError)
+        // and a 401 with a problem document of another kind, a replay or a bad signature
+        StubProtocol.handler = { _ in (401, Data(#"{"type":"unauthorized","title":"Unauthorized","status":401}"#.utf8), [:]) }
+        await s.syncer.sync()
+        XCTAssertEqual(try s.store.contexts().count, 1)
+        XCTAssertEqual(try s.store.outboxCount(scope), 1)
+    }
+
     // MARK: polling, waits, a stop
 
     func testPollingRunsWhileAnyScreenWantsIt() throws {

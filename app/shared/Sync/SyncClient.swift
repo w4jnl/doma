@@ -17,7 +17,9 @@ struct Problem: Error, Decodable, Sendable, Equatable {
 }
 
 enum ClientError: Error, Sendable {
-    /// The server refused the signature or the credential: this device is revoked.
+    /// A 401, with the server's problem document when the answer was one: its type says
+    /// whether this device is revoked ("revoked"), its clock is off ("clock") or anything
+    /// else. An answer that is no problem document (a proxy's page) carries nil.
     case unauthorized(Problem?)
     /// 429, with the seconds to wait.
     case rateLimited(TimeInterval)

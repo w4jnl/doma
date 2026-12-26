@@ -3665,6 +3665,22 @@
         }
       }
     },
+    "This phone's date and time look wrong. Check them in Settings.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De datum en tijd van deze telefoon lijken niet te kloppen. Controleer ze in Instellingen."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dátum a čas v tomto telefóne vyzerajú nesprávne. Skontroluj ich v Nastaveniach."
+          }
+        }
+      }
+    },
     "To": {
       "localizations": {
         "nl": {

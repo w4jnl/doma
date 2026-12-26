@@ -80,11 +80,22 @@ final class ClientTests: XCTestCase {
         } catch {
             XCTFail("\(error)")
         }
-        StubProtocol.handler = { _ in (401, Data(#"{"status":401,"title":"Unauthorized"}"#.utf8), [:]) }
+        // a 401 carries the server's problem document, whose type says why; a proxy's page has none
+        StubProtocol.handler = { _ in (401, Data(#"{"type":"clock","status":401,"title":"Unauthorized"}"#.utf8), [:]) }
         do {
             _ = try await c.sync(SyncRequest(households: []))
             XCTFail("no error")
-        } catch ClientError.unauthorized {
+        } catch ClientError.unauthorized(let p) {
+            XCTAssertEqual(p?.type, "clock")
+        } catch {
+            XCTFail("\(error)")
+        }
+        StubProtocol.handler = { _ in (401, Data("<html>Sign in</html>".utf8), [:]) }
+        do {
+            _ = try await c.sync(SyncRequest(households: []))
+            XCTFail("no error")
+        } catch ClientError.unauthorized(let p) {
+            XCTAssertNil(p)
         } catch {
             XCTFail("\(error)")
         }
