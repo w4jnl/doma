@@ -215,7 +215,7 @@ final class DomaStore: Sendable {
     }
 
     /// Removes sent events from the outbox: accepted ones, and rejected ones the server will
-    /// never take (they are logged by the caller).
+    /// never take (the caller notes them and starts the household again, see restart).
     func dequeue(_ scope: Scope, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try db.write { db in try Self.dequeue(db, scope, ids: ids) }
@@ -277,6 +277,15 @@ final class DomaStore: Sendable {
                   let hlc = body["hlc"]?.stringValue.flatMap({ HLC(parsing: $0) }) else { continue }
             try s.append(Event(id: id, personID: scope.personID, hlc: hlc, kind: kind, payload: body["payload"] ?? .object([:])), seq: nil)
         }
+    }
+
+    /// Starts a household again from its doma, after the server refused events of this device:
+    /// what they did here has to go, and the tables cannot always be made again from the log
+    /// alone (a snapshot's rows have no events behind them). So the log and the tables go, the
+    /// cursor returns to the start, and what still waits in the outbox is folded on top; the
+    /// next exchange brings the household back as the server has it, as it does for a new phone.
+    static func restart(_ db: Database, _ scope: Scope) throws {
+        try importSnapshot(db, Tables(), seq: 0, scope: scope)
     }
 
     // MARK: the tables

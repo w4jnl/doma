@@ -271,11 +271,18 @@ final class Syncer {
             for hh in response.households {
                 guard let scope = scopes.first(where: { $0.householdID == hh.id }) else { continue }
                 let done = hh.accepted + hh.rejected.map(\.id)
-                try await store.db.write { db in try DomaStore.dequeue(db, scope, ids: done) }
+                let refused = !hh.rejected.isEmpty
+                try await store.db.write { db in
+                    try DomaStore.dequeue(db, scope, ids: done)
+                    // what a refused event did here must go with it: the household starts again
+                    if refused { try DomaStore.restart(db, scope) }
+                }
                 for r in hh.rejected {
                     rejected.append((r.id, r.reason))
                 }
                 if !hh.accepted.isEmpty || !hh.rejected.isEmpty { progressed = true }
+                // this answer's events were for the old cursor: the next round asks from the start
+                if refused { continue }
                 if let snap = hh.snapshot, let url = URL(string: snap) {
                     let doc = try await client.snapshot(url)
                     let seq = doc.seq ?? Int64(url.lastPathComponent) ?? 0

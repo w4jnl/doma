@@ -93,6 +93,62 @@ final class SyncerTests: XCTestCase {
         XCTAssertEqual(try s.store.outboxCount(scope), 1)
     }
 
+    // MARK: refused events
+
+    /// The server refuses one event and takes another: the refused one leaves the outbox and the
+    /// log, what it did here goes, and the household comes back from the start as the server
+    /// has it.
+    func testARefusedEventLeavesTheLogAndWhatItDidGoes() async throws {
+        let s = try session()
+        let clock = try XCTUnwrap(s.clock)
+        let first = try XCTUnwrap(try s.store.outbox(scope, limit: 10).first)
+        // the list is on the server already and this device is up to it
+        try s.store.dequeue(scope, ids: [first.eventID])
+        let household = scope
+        try await s.store.db.write { db in
+            try db.execute(sql: "UPDATE events SET seq = 1 WHERE id = ?", arguments: [first.eventID])
+            try DomaStore.setCursor(db, household, 1)
+        }
+        let refused = try s.store.record(Kind.listCreated, ListPayload(listID: "L2", name: "Refused"), scope: scope, clock: clock)
+        let taken = try s.store.record(Kind.listCreated, ListPayload(listID: "L3", name: "Taken"), scope: scope, clock: clock)
+        let waiting = try s.store.record(Kind.listCreated, ListPayload(listID: "L4", name: "Waiting"), scope: scope, clock: clock)
+        XCTAssertEqual(try s.store.tables(scope).lists.map(\.name).sorted(), ["Refused", "Shopping", "Taken", "Waiting"])
+        let shopping = SyncEvent(seq: 1, id: first.eventID, personID: "pa", hlc: first.body["hlc"]?.stringValue ?? "", kind: Kind.listCreated, payload: first.body["payload"] ?? .null)
+        let echo = SyncEvent(seq: 2, id: taken.id, personID: "pa", hlc: taken.hlc.description, kind: taken.kind, payload: taken.payload)
+        func answer(accepted: [String], rejected: [(String, String)], events: [SyncEvent], next: Int64) -> Data {
+            let evs = events.map { #"{"seq":\#($0.seq),"id":"\#($0.id)","person_id":"\#($0.personID)","hlc":"\#($0.hlc)","kind":"\#($0.kind)","payload":\#($0.payload.string)}"# }.joined(separator: ",")
+            let acc = accepted.map { "\"\($0)\"" }.joined(separator: ",")
+            let rej = rejected.map { #"{"id":"\#($0.0)","reason":"\#($0.1)"}"# }.joined(separator: ",")
+            return Data(#"{"households":[{"id":"H1","accepted":[\#(acc)],"rejected":[\#(rej)],"events":[\#(evs)],"next":\#(next),"snapshot":null}]}"#.utf8)
+        }
+        let first1 = answer(accepted: [taken.id], rejected: [(refused.id, "name: too long")], events: [echo], next: 2)
+        let whole = answer(accepted: [], rejected: [], events: [shopping, echo], next: 2)
+        let quiet = answer(accepted: [], rejected: [], events: [], next: 2)
+        let seen = Seen()
+        StubProtocol.handler = { req in
+            seen.requests += 1
+            let since = (try? JSONDecoder().decode(Asked.self, from: StubProtocol.body(req)))?.households.first?.since ?? -1
+            seen.sinces.append(since)
+            if seen.requests == 1 { return (200, first1, [:]) }
+            return (200, since == 0 ? whole : quiet, [:])
+        }
+        await s.syncer.sync()
+        XCTAssertEqual(Array(seen.sinces.prefix(2)), [1, 0], "after a refusal the household is asked for from the start")
+        XCTAssertEqual(s.syncer.rejected.map(\.id), [refused.id])
+        // "Waiting" was never answered: it is still in the outbox and still on the screen
+        XCTAssertEqual(try s.store.outbox(scope, limit: 10).map(\.eventID), [waiting.id])
+        XCTAssertEqual(try s.store.tables(scope).lists.map(\.name).sorted(), ["Shopping", "Taken", "Waiting"], "what the refused event did is gone")
+        let logged = try await s.store.db.read { db in try String.fetchAll(db, sql: "SELECT id FROM events") }
+        XCTAssertFalse(logged.contains(refused.id), "and it is not in the log")
+        XCTAssertEqual(try s.store.cursor(scope), 2)
+        XCTAssertNil(s.syncer.lastError)
+    }
+
+    private struct Asked: Decodable {
+        struct Household: Decodable { var since: Int64 }
+        var households: [Household]
+    }
+
     // MARK: polling, waits, a stop
 
     func testPollingRunsWhileAnyScreenWantsIt() throws {
