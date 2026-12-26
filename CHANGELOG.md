@@ -6,6 +6,8 @@ updates this file first. Dates are the tag dates.
 
 ## Unreleased
 
+- **The guest's Clear asks in place too**, as the member's does, with or without script.
+
 - **A phone no longer empties itself over a wrong clock.** The iPhone app took any refusal to
   sign in as "this phone was removed" and dropped that family's lists and its unsent changes.
   Now it does so only when doma says the phone was removed. A date and time more than five

@@ -169,6 +169,13 @@ func TestHouseholdPageAndGuestView(t *testing.T) {
 	if rec4.Code != http.StatusNotModified {
 		t.Errorf("etag: %d", rec4.Code)
 	}
+	// Clear asks once more, in place: at rest a link that arms it, armed the button and the way back
+	if body := frag.Body.String(); !strings.Contains(body, "?arm=clear") || strings.Contains(body, "Really clear?") || strings.Contains(body, "hx-confirm") {
+		t.Errorf("Clear at rest: %s", body)
+	}
+	if body := get(mux, "/g/"+g.Token+"/list?arm=clear").Body.String(); !strings.Contains(body, "Really clear?") || !strings.Contains(body, "Keep it") {
+		t.Errorf("Clear armed: %s", body)
+	}
 	if rec := hx("/g/"+g.Token+"/clear", nil); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "dm-done") {
 		t.Errorf("clear: %d", rec.Code)
 	}
