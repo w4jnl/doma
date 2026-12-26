@@ -227,12 +227,16 @@ func (s *Service) WebSuggest(ctx context.Context, sc domain.Scope, listID, text 
 		}
 		kinds := map[string]string{}
 		for _, x := range tables.Lists {
+			// what another person put on a list of their own is not offered, nor when
+			if x.OwnerPersonID != nil && *x.OwnerPersonID != sc.PersonID {
+				continue
+			}
 			kinds[x.ID] = x.Kind
 		}
 		used := map[string]bool{}
 		last := map[string]int64{}
 		for _, e := range tables.Entries {
-			if kinds[e.ListID] != l.Kind {
+			if kind, mine := kinds[e.ListID]; !mine || kind != l.Kind {
 				continue
 			}
 			used[e.ItemID] = true

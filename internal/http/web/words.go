@@ -207,6 +207,8 @@ var words = map[string][2]string{
 	"the cleaner":                       {"de schoonmaker", "upratovačka"},
 	"the family sees this list already": {"de familie ziet deze lijst al", "rodina tento zoznam už vidí"},
 	"the household's first list stays":  {"de eerste lijst van het huishouden blijft", "prvý zoznam domácnosti zostáva"},
+	"That is too long. Shorten it.":     {"Dat is te lang. Maak het korter.", "To je pridlhé. Skráť to."},
+	"a trip shops on one of the household's shopping lists": {"een reis doet boodschappen op een boodschappenlijst van het huishouden", "na cestu sa nakupuje z nákupného zoznamu domácnosti"},
 	"this browser":                      {"deze browser", "tento prehliadač"},
 	"type the name of the item to keep": {"typ de naam van het artikel dat blijft", "napíš názov položky, ktorá zostane"},
 	"type what the home should have":    {"typ wat het huis in huis moet hebben", "napíš, čo má domov mať"},

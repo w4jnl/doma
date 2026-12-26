@@ -36,6 +36,15 @@ const (
 // ErrBadSignature covers every way a signed request fails.
 var ErrBadSignature = errors.New("bad signature")
 
+// Two refusals an app must tell apart from the rest, both still a bad
+// signature to everything else: the device is not one of this doma's any
+// more, and the request's clock is too far from ours. Only the first means
+// the app should let go of what it holds.
+var (
+	ErrRevoked = fmt.Errorf("%w: this device is not part of this doma", ErrBadSignature)
+	ErrClock   = fmt.Errorf("%w: the timestamp is more than five minutes off", ErrBadSignature)
+)
+
 // PublicKey is a device's key, stored as "<algo>:<base64>": raw 32 bytes
 // for Ed25519, the 64-byte X||Y or 65-byte uncompressed point for P-256.
 type PublicKey struct {
@@ -241,12 +250,15 @@ func (s *Signed) Check(key *PublicKey, nonces *Nonces, method, path string, body
 		return fmt.Errorf("%w: timestamp", ErrBadSignature)
 	}
 	if d := now.Sub(time.UnixMilli(ts)); d > MaxSkew || d < -MaxSkew {
-		return fmt.Errorf("%w: timestamp is off by more than five minutes", ErrBadSignature)
+		return ErrClock
 	}
 	if !key.Verify(SigningString(method, path, s.Timestamp, body), s.Signature) {
 		return fmt.Errorf("%w: signature does not verify", ErrBadSignature)
 	}
-	if nonces.Seen(s.CredentialID, s.raw, now) {
+	// what was signed, not how the signature was spelled: base64 has several spellings
+	// of the same bytes and P-256 two signatures for one message
+	signed := sha256.Sum256(SigningString(method, path, s.Timestamp, body))
+	if nonces.Seen(s.CredentialID, hex.EncodeToString(signed[:]), now) {
 		return fmt.Errorf("%w: replay", ErrBadSignature)
 	}
 	return nil

@@ -93,7 +93,7 @@ func (h *Web) itemsDone(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 	if s := r.PostFormValue("q"); s != "" {
 		to += "?q=" + urlQuery(s)
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the items of the scope's household
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func (h *Web) appRenameItem(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {

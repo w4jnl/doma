@@ -86,7 +86,7 @@ func (h *Web) createHousehold(w http.ResponseWriter, r *http.Request, sess *auth
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/h/"+hh.ID, http.StatusSeeOther) //nolint:gosec // G710: the id is a ULID we just made
+	http.Redirect(w, r, "/admin/h/"+hh.ID, http.StatusSeeOther)
 }
 
 // one household
@@ -185,7 +185,7 @@ func (h *Web) setQuotas(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/h/"+id+"?notice=Quotas+saved", http.StatusSeeOther) //nolint:gosec // G710: our own page, id from our own route
+	http.Redirect(w, r, "/admin/h/"+id+"?notice=Quotas+saved", http.StatusSeeOther)
 }
 
 func (h *Web) deleteHousehold(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -287,7 +287,7 @@ func (h *Web) uploadAPNSKey(w http.ResponseWriter, r *http.Request, sess *auth.S
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	if err := r.ParseMultipartForm(64 << 10); err != nil { //nolint:gosec // G120: the body is capped at 64 KB by MaxBytesReader above
+	if err := r.ParseMultipartForm(64 << 10); err != nil {
 		h.renderServer(w, r, sess, serverData{}, http.StatusUnprocessableEntity, "Choose the .p8 file Apple gave you.")
 		return
 	}

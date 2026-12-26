@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +45,15 @@ func (h *Web) guest(fn func(http.ResponseWriter, *http.Request, domain.Scope, st
 			}
 			h.fail(w, r, err)
 			return
+		}
+		if r.Method != http.MethodGet {
+			// a link is passed around: what it may write is small and not too often
+			capBody(w, r, formBytes)
+			if ok, wait := h.guestWrites.Allow(credentialID); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				http.Error(w, "too many at once; wait a moment", http.StatusTooManyRequests)
+				return
+			}
 		}
 		http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure follows server.base_url's scheme
 			Name: GuestCookie, Value: token, Path: "/g/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteLaxMode, Expires: h.now().Add(guestTTL),
@@ -116,7 +126,7 @@ func (h *Web) after(w http.ResponseWriter, r *http.Request, sc domain.Scope, tok
 		h.renderFragment(w, r, sc, token, http.StatusOK, name)
 		return
 	}
-	http.Redirect(w, r, "/g/"+token, http.StatusSeeOther) //nolint:gosec // G710: the token we just resolved
+	http.Redirect(w, r, "/g/"+token, http.StatusSeeOther)
 }
 
 func (h *Web) guestAdd(w http.ResponseWriter, r *http.Request, sc domain.Scope, credentialID, token string) {

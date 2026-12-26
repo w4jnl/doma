@@ -201,9 +201,17 @@ func (s *Service) VerifyTOTP(ctx context.Context, code string) error {
 	if err != nil {
 		return err
 	}
-	if !auth.VerifyTOTP(string(secret), code, s.now()) {
+	step, ok := auth.MatchTOTP(string(secret), code, s.now())
+	if !ok {
 		return domain.ErrUnauthorized
 	}
+	// a code is good once: the one just used, or an older one, is refused
+	s.totpMu.Lock()
+	defer s.totpMu.Unlock()
+	if step <= s.totpStep {
+		return domain.ErrUnauthorized
+	}
+	s.totpStep = step
 	return nil
 }
 
@@ -237,23 +245,37 @@ func (s *Service) Backup(ctx context.Context, keyFile, photosDir string) (string
 		_, err = io.Copy(w, in)
 		return err
 	}
-	if err := add("doma.db", tmpDB); err != nil {
+	// a backup that lacks a part is not one: say so and leave no half zip behind
+	failed := func(err error) (string, error) {
+		_ = z.Close()
 		_ = f.Close()
+		_ = os.Remove(path)
 		return "", err
+	}
+	if err := add("doma.db", tmpDB); err != nil {
+		return failed(err)
 	}
 	if _, err := os.Stat(keyFile); err == nil {
 		if err := add("secret.key", keyFile); err != nil {
-			_ = f.Close()
-			return "", err
+			return failed(err)
 		}
 	}
-	_ = filepath.WalkDir(photosDir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err = filepath.WalkDir(photosDir, func(p string, d os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) && p == photosDir {
+			return filepath.SkipAll // no pictures yet
+		}
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
 			return nil
 		}
 		rel, _ := filepath.Rel(photosDir, p)
 		return add(filepath.ToSlash(filepath.Join("photos", rel)), p)
 	})
+	if err != nil {
+		return failed(fmt.Errorf("backup: the pictures: %w", err))
+	}
 	if err := z.Close(); err != nil {
 		_ = f.Close()
 		return "", err

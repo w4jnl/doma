@@ -24,7 +24,7 @@ const (
 	// Quality is the JPEG quality of both encodings.
 	Quality = 80
 	// maxPixels refuses a picture that would not fit in memory decoded.
-	maxPixels = 40_000_000
+	maxPixels = 16_000_000
 )
 
 // ErrNotJPEG is anything but a JPEG the decoder accepts.

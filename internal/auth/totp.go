@@ -52,19 +52,26 @@ func TOTPCode(secret string, t time.Time) (string, error) {
 
 // VerifyTOTP accepts the code for now, the step before and the step after.
 func VerifyTOTP(secret, code string, now time.Time) bool {
+	_, ok := MatchTOTP(secret, code, now)
+	return ok
+}
+
+// MatchTOTP is VerifyTOTP that also says which thirty seconds the code is
+// for, counted from 1970, so a caller can refuse a code it took before.
+func MatchTOTP(secret, code string, now time.Time) (step int64, ok bool) {
 	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
 	if len(code) != totpDigits {
-		return false
+		return 0, false
 	}
-	ok := false
 	for _, d := range []time.Duration{0, -totpStep, totpStep} {
-		want, err := TOTPCode(secret, now.Add(d))
+		at := now.Add(d)
+		want, err := TOTPCode(secret, at)
 		if err != nil {
-			return false
+			return 0, false
 		}
 		if subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1 {
-			ok = true
+			step, ok = at.Unix()/int64(totpStep.Seconds()), true
 		}
 	}
-	return ok
+	return step, ok
 }

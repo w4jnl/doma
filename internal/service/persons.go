@@ -92,6 +92,14 @@ func (s *Service) CredentialForAuth(ctx context.Context, credentialID string) (*
 	return &c, nil
 }
 
+// CredentialLive reports whether a device key or passkey is still this
+// doma's: known and not removed. A browser's session lasts only as long as
+// what signed it in.
+func (s *Service) CredentialLive(ctx context.Context, credentialID string) bool {
+	r, err := s.db.Read().GetCredential(ctx, credentialID)
+	return err == nil && r.RevokedAt == nil
+}
+
 // MembershipFor returns the person's membership in a household, or
 // ErrNotFound: a household the person is not in does not exist for them.
 func (s *Service) MembershipFor(ctx context.Context, personID, householdID string) (*domain.Membership, error) {
@@ -262,6 +270,9 @@ func (s *Service) RevokeCredential(ctx context.Context, callerPersonID, credenti
 		}
 		now := s.nowMs()
 		if _, err := q.RevokeCredential(ctx, db.RevokeCredentialParams{RevokedAt: &now, ID: credentialID}); err != nil {
+			return err
+		}
+		if err := q.RevokeDeviceInvites(ctx, db.RevokeDeviceInvitesParams{RevokedAt: &now, PersonID: c.PersonID}); err != nil {
 			return err
 		}
 		for _, m := range theirs {

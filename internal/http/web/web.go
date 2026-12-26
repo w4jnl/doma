@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -43,10 +44,12 @@ type Web struct {
 	log      *slog.Logger
 	sessions *auth.Sessions
 	logins   *ratelimit.Limiter
-	pages    map[string]*template.Template
-	now      func() time.Time
-	secure   bool
-	facts    *ServerFacts
+	// guestWrites holds a guest link to a write a second, thirty in a burst.
+	guestWrites *ratelimit.Limiter
+	pages       map[string]*template.Template
+	now         func() time.Time
+	secure      bool
+	facts       *ServerFacts
 	// challenges are admin sign-ins that passed the password and wait for
 	// the code, keyed by a one-time cookie.
 	challenges map[string]time.Time
@@ -165,7 +168,7 @@ func New(svc *service.Service, log *slog.Logger, secure bool) (*Web, error) {
 			pages[lang+"/"+name] = t
 		}
 	}
-	*w = Web{svc: svc, log: log, sessions: auth.NewSessions(secure), logins: ratelimit.New(LoginsPerMinute, LoginsPerMinute), pages: pages, now: func() time.Time { return time.Now().UTC() }, secure: secure, challenges: map[string]time.Time{}, InviteDays: 7, members: auth.NewMemberSessions(secure), ceremonies: map[string]ceremony{}}
+	*w = Web{svc: svc, log: log, sessions: auth.NewSessions(secure), logins: ratelimit.New(LoginsPerMinute, LoginsPerMinute), guestWrites: ratelimit.New(60, 30), pages: pages, now: func() time.Time { return time.Now().UTC() }, secure: secure, challenges: map[string]time.Time{}, InviteDays: 7, members: auth.NewMemberSessions(secure), ceremonies: map[string]ceremony{}}
 	return w, nil
 }
 
@@ -187,12 +190,12 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
 	mux.HandleFunc("GET /{$}", h.root)
 	mux.HandleFunc("GET /setup", h.setupForm)
-	mux.HandleFunc("POST /setup", h.setup)
+	mux.HandleFunc("POST /setup", capped(h.setup))
 	mux.HandleFunc("GET /admin/login", h.loginForm)
 	if h.proxy == nil {
-		mux.HandleFunc("POST /admin/login", h.login)
+		mux.HandleFunc("POST /admin/login", capped(h.login))
 		mux.HandleFunc("GET /admin/login/code", h.codeForm)
-		mux.HandleFunc("POST /admin/login/code", h.code)
+		mux.HandleFunc("POST /admin/login/code", capped(h.code))
 	}
 	mux.HandleFunc("POST /admin/logout", h.admin(h.logout))
 	mux.HandleFunc("GET /admin", h.admin(h.households))
@@ -371,7 +374,7 @@ func (h *Web) root(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Web) fail(w http.ResponseWriter, r *http.Request, err error) {
-	h.log.Error("web error", "err", err, "path", r.URL.Path, "req_id", middleware.GetRequestID(r.Context()))
+	h.log.Error("web error", "err", err, "path", middleware.LogPath(r.URL.Path), "req_id", middleware.GetRequestID(r.Context()))
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 
@@ -489,7 +492,7 @@ func (h *Web) login(w http.ResponseWriter, r *http.Request) {
 		h.challenges[id] = h.now().Add(5 * time.Minute)
 		h.chMu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: challengeCookie, Value: id, Path: "/admin/login", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteLaxMode, MaxAge: 300}) //nolint:gosec // G124: as the session cookie
-		http.Redirect(w, r, "/admin/login/code?next="+next, http.StatusSeeOther)                                                                                               //nolint:gosec // G710: next is checked by safeNext
+		http.Redirect(w, r, "/admin/login/code?next="+next, http.StatusSeeOther)
 		return
 	}
 	if _, err := h.sessions.Start(w); err != nil {
@@ -497,7 +500,7 @@ func (h *Web) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.log.Info("admin login", "ip", middleware.ClientIP(r))
-	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: safeNext allows /admin paths only
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 const challengeCookie = "doma_admin_code"
@@ -554,7 +557,7 @@ func (h *Web) code(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: safeNext allows /admin paths only
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (h *Web) logout(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
@@ -573,7 +576,7 @@ func (h *Web) logout(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 func (h *Web) proxySession(w http.ResponseWriter, r *http.Request) *auth.Session {
 	user, why := h.proxy.Identify(r)
 	if user == "" {
-		h.log.Info("proxy sign-in refused", "reason", why, "path", r.URL.Path)
+		h.log.Info("proxy sign-in refused", "reason", why, "path", middleware.LogPath(r.URL.Path))
 		return nil
 	}
 	if sess := h.sessions.From(r); sess != nil && sess.User == user {
@@ -591,6 +594,26 @@ func (h *Web) proxySession(w http.ResponseWriter, r *http.Request) *auth.Session
 // refused is the page for a request the proxy did not sign in.
 func (h *Web) refused(w http.ResponseWriter) {
 	h.render(w, http.StatusForbidden, "refused", page{Title: "Sign in", Bare: true})
+}
+
+// What a posted form may weigh: a family's page sends a line of text, the
+// admin's server page a key file.
+const (
+	formBytes      = 64 << 10
+	adminFormBytes = 1 << 20
+)
+
+// capBody bounds a request's body before anything parses it.
+func capBody(w http.ResponseWriter, r *http.Request, n int64) {
+	r.Body = http.MaxBytesReader(w, r.Body, n)
+}
+
+// capped is a form anyone may post, held to a form's size.
+func capped(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		capBody(w, r, formBytes)
+		fn(w, r)
+	}
 }
 
 // admin wraps a page that needs the admin's session; a POST also needs the
@@ -614,6 +637,9 @@ func (h *Web) admin(fn func(http.ResponseWriter, *http.Request, *auth.Session)) 
 			http.Error(w, "sign in first", http.StatusUnauthorized)
 			return
 		}
+		if r.Method != http.MethodGet {
+			capBody(w, r, adminFormBytes)
+		}
 		if r.Method != http.MethodGet && !auth.CheckCSRF(r, sess) {
 			http.Error(w, "the form is stale; reload the page", http.StatusForbidden)
 			return
@@ -622,12 +648,23 @@ func (h *Web) admin(fn func(http.ResponseWriter, *http.Request, *auth.Session)) 
 	}
 }
 
+// host is base_url's host, with its port when it has one: what an app link
+// carries so the app knows which doma it is for.
+func (h *Web) host() string {
+	if u, err := url.Parse(h.svc.BaseURL()); err == nil {
+		return u.Host
+	}
+	return ""
+}
+
 // invitePage is what a phone shows when the link opens in a browser.
 
 type inviteData struct {
 	Household, Role, Until string
-	// AppLink is doma://invite#<token>; html/template would otherwise refuse
-	// the scheme. The token is base64url and ours.
+	// AppLink is doma://invite/<host>#<token>, the host being base_url's so a
+	// phone that knows no doma yet learns where to join; html/template would
+	// otherwise refuse the scheme. The token is base64url and ours, and rides
+	// in the fragment, which never reaches a log.
 	AppLink template.URL
 	// Person is set when the invite adds a device to that person.
 	Person string
@@ -649,7 +686,7 @@ func (h *Web) invitePage(w http.ResponseWriter, r *http.Request) {
 	}
 	// the token travels in the fragment, which never reaches a log
 	h.render(w, http.StatusOK, "invite", page{Lang: h.lang(r), Title: "Invite", Bare: true, Data: inviteData{
-		Household: inv.Household.Name, Role: string(inv.Role), AppLink: template.URL("doma://invite#" + token), //nolint:gosec // G203: see inviteData
+		Household: inv.Household.Name, Role: string(inv.Role), AppLink: template.URL("doma://invite/" + h.host() + "#" + token), //nolint:gosec // G203: see inviteData
 		Until: dateIn(h.lang(r), inv.ExpiresAt), Person: inv.ForPerson,
 	}})
 }

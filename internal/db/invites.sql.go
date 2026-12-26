@@ -106,6 +106,24 @@ func (q *Queries) InvitesForHousehold(ctx context.Context, arg InvitesForHouseho
 	return items, nil
 }
 
+const revokeDeviceInvites = `-- name: RevokeDeviceInvites :exec
+UPDATE invites SET revoked_at = ?
+WHERE household_id IN (SELECT m.household_id FROM memberships m WHERE m.person_id = ?2)
+  AND for_person_id = ?2 AND used_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeDeviceInvitesParams struct {
+	RevokedAt *int64
+	PersonID  string
+}
+
+// the invites a person made for a device of their own and nobody used: they go when one of
+// the person's devices is removed, since the one that made them may be the one that was lost
+func (q *Queries) RevokeDeviceInvites(ctx context.Context, arg RevokeDeviceInvitesParams) error {
+	_, err := q.db.ExecContext(ctx, revokeDeviceInvites, arg.RevokedAt, arg.PersonID)
+	return err
+}
+
 const revokeInvite = `-- name: RevokeInvite :execrows
 UPDATE invites SET revoked_at = ?
 WHERE household_id = ? AND id = ? AND used_at IS NULL AND revoked_at IS NULL

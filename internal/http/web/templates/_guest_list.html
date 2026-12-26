@@ -8,7 +8,6 @@
         <button class="dm-row-button" type="submit" aria-pressed="{{.Checked}}">
           <svg class="dm-glyph" aria-hidden="true"><use href="#i-{{if .Checked}}done{{else}}open{{end}}"/></svg>
           <span class="dm-grow">{{.ItemName}}{{if .Qty}} <span class="dm-meta">{{qty .Qty}} {{.Unit}}</span>{{end}}{{if .Note}} <span class="dm-meta">{{.Note}}</span>{{end}}</span>
-          {{if .Checked}}<span class="dm-meta">{{.CheckedBy}}</span>{{end}}
         </button>
       </form>
     </li>

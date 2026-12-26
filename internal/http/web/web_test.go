@@ -132,7 +132,7 @@ func TestHouseholdAndInviteFlow(t *testing.T) {
 	}
 	token := regexp.MustCompile(`https://doma.test/i/([A-Za-z0-9_-]+)`).FindStringSubmatch(rec.Body.String())[1]
 	rec = get(mux, "/i/"+token)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Join Family") || !strings.Contains(rec.Body.String(), "doma://invite#"+token) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Join Family") || !strings.Contains(rec.Body.String(), "doma://invite/doma.test#"+token) {
 		t.Fatalf("invite page: %d %s", rec.Code, rec.Body.String())
 	}
 	signer, _ := auth.NewEd25519Signer()

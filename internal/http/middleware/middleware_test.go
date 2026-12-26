@@ -76,3 +76,20 @@ func TestRecover(t *testing.T) {
 		t.Errorf("status %d, log %q", rec.Code, buf.String())
 	}
 }
+
+func TestLogPathLeavesCodesOut(t *testing.T) {
+	for in, want := range map[string]string{
+		"/i/abcDEF123":            "/i/-",
+		"/g/abcDEF123/list":       "/g/-/list",
+		"/app/wait/abcDEF123":     "/app/wait/-",
+		"/app/v/abcDEF123":        "/app/v/-",
+		"/app/h/01ABC/l/01DEF":    "/app/h/01ABC/l/01DEF",
+		"/i/":                     "/i/",
+		"/api/v1/h/01ABC/invites": "/api/v1/h/01ABC/invites",
+		"/static/doma.css":        "/static/doma.css",
+	} {
+		if got := LogPath(in); got != want {
+			t.Errorf("LogPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

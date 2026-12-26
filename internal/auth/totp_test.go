@@ -27,3 +27,22 @@ func TestTOTPVector(t *testing.T) {
 		t.Errorf("url %s", u)
 	}
 }
+
+func TestMatchTOTPSaysWhichStep(t *testing.T) {
+	secret, err := NewTOTPSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	code, _ := TOTPCode(secret, now)
+	step, ok := MatchTOTP(secret, code, now)
+	if !ok || step != now.Unix()/30 {
+		t.Errorf("step %d ok %v", step, ok)
+	}
+	if later, ok := MatchTOTP(secret, code, now.Add(30*time.Second)); !ok || later != step {
+		t.Errorf("the code a step on: step %d ok %v, want the same step", later, ok)
+	}
+	if _, ok := MatchTOTP(secret, "000000", now); ok && code != "000000" {
+		t.Error("a wrong code matched")
+	}
+}

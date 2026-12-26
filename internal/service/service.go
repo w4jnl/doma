@@ -18,6 +18,7 @@ import (
 	"github.com/w4jnl/doma/internal/bus"
 	"github.com/w4jnl/doma/internal/db"
 	"github.com/w4jnl/doma/internal/domain"
+	"github.com/w4jnl/doma/internal/events"
 	"github.com/w4jnl/doma/internal/fold"
 	"github.com/w4jnl/doma/internal/foldsql"
 	"github.com/w4jnl/doma/internal/metrics"
@@ -57,7 +58,10 @@ type Service struct {
 	trace   bool
 	keyring *secrets.Keyring
 	snapMu  sync.Mutex
-	lastRun time.Time
+	// totpStep is the thirty seconds of the last one-time code the admin signed in with.
+	totpMu   sync.Mutex
+	totpStep int64
+	lastRun  time.Time
 	// touched is when each credential was last written as seen, so the
 	// bookkeeping of a device that syncs every few seconds is one write a
 	// minute, not one per request on the single writer.
@@ -142,8 +146,22 @@ func (s *Service) systemEvent(kind string, payload any) fold.Event {
 func (s *Service) appendEvents(ctx context.Context, q *db.Queries, householdID, credentialID string, evs []fold.Event) (int64, error) {
 	st := foldsql.New(ctx, q, householdID)
 	var last int64
+	v, err := events.Default()
+	if err != nil {
+		return 0, err
+	}
 	for _, e := range evs {
+		// the pages and the server's own jobs are held to the schema the apps are: what
+		// goes into the log is folded by every phone
+		if err := v.ValidatePayload(e.Kind, e.Payload); err != nil {
+			s.log.Warn("event refused", "kind", e.Kind, "err", err)
+			return 0, domain.Invalid("text", "That is too long. Shorten it.")
+		}
 		seq, _, err := st.Append(e, credentialID, s.nowMs())
+		if errors.Is(err, fold.ErrPayload) {
+			// it named something that is not this household's
+			return 0, domain.ErrNotFound
+		}
 		if err != nil {
 			return 0, fmt.Errorf("append %s: %w", e.Kind, err)
 		}

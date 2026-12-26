@@ -9,7 +9,6 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -47,7 +46,7 @@ func (h *Web) mountApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/v/{token}", h.appVouchPage)
 	mux.HandleFunc("POST /app/signout", h.member(h.appSignOut))
 	mux.HandleFunc("GET /app/passkey/login/begin", h.passkeyLoginBegin)
-	mux.HandleFunc("POST /app/passkey/login/finish", h.passkeyLoginFinish)
+	mux.HandleFunc("POST /app/passkey/login/finish", capped(h.passkeyLoginFinish))
 	mux.HandleFunc("GET /app/passkey/register/begin", h.member(h.passkeyRegisterBegin))
 	mux.HandleFunc("POST /app/passkey/register/finish", h.member(h.passkeyRegisterFinish))
 	mux.HandleFunc("GET /app/h/{household}/lists", h.inHousehold(h.appLists))
@@ -74,6 +73,11 @@ func (h *Web) mountApp(mux *http.ServeMux) {
 func (h *Web) member(fn func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess := h.members.From(r)
+		if sess != nil && sess.Credential != "" && !h.svc.CredentialLive(r.Context(), sess.Credential) {
+			// the phone or passkey that signed this browser in was removed: the browser goes with it
+			h.members.End(w, r)
+			sess = nil
+		}
 		if sess == nil {
 			if r.Method == http.MethodGet {
 				http.Redirect(w, r, "/app", http.StatusSeeOther)
@@ -81,6 +85,9 @@ func (h *Web) member(fn func(http.ResponseWriter, *http.Request, *auth.Session))
 			}
 			http.Error(w, "sign in first", http.StatusUnauthorized)
 			return
+		}
+		if r.Method != http.MethodGet {
+			capBody(w, r, formBytes)
 		}
 		if r.Method != http.MethodGet && !auth.CheckCSRF(r, sess) {
 			http.Error(w, "refused", http.StatusForbidden)
@@ -138,7 +145,7 @@ func (h *Web) appRoot(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		http.Redirect(w, r, "/app/h/"+pick+"/lists", http.StatusSeeOther) //nolint:gosec // G710: a household id the person belongs to
+		http.Redirect(w, r, "/app/h/"+pick+"/lists", http.StatusSeeOther)
 		return
 	}
 	token, err := h.svc.NewVouch()
@@ -199,10 +206,7 @@ type vouchData struct {
 // for scanning it there instead.
 func (h *Web) appVouchPage(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
-	host := ""
-	if u, err := url.Parse(h.svc.BaseURL()); err == nil {
-		host = u.Host
-	}
+	host := h.host()
 	h.render(w, http.StatusOK, "app_vouch", page{Lang: h.lang(r), Title: "Sign in", Bare: true, Data: vouchData{
 		Link:    h.svc.BaseURL() + "/app/v/" + token,
 		AppLink: template.URL("doma://vouch/" + host + "#" + token), //nolint:gosec // G203: see vouchData
@@ -444,7 +448,7 @@ func (h *Web) appCreateList(w http.ResponseWriter, r *http.Request, sess *auth.S
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/l/"+id, http.StatusSeeOther) //nolint:gosec // G710: the list just made, in the scope's household
+	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/l/"+id, http.StatusSeeOther)
 }
 
 // one list
@@ -552,7 +556,7 @@ func (h *Web) appAfter(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 		h.appFragment(w, r, sess, sc, name)
 		return
 	}
-	http.Redirect(w, r, listBase(sc, r), http.StatusSeeOther) //nolint:gosec // G710: the path the request came from, in the scope's household
+	http.Redirect(w, r, listBase(sc, r), http.StatusSeeOther)
 }
 
 func (h *Web) appAdd(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -598,7 +602,7 @@ func (h *Web) appRenameList(w http.ResponseWriter, r *http.Request, sess *auth.S
 	if h.problem(w, r, err, func(msg string) { h.renderListPage(w, r, sess, sc, http.StatusUnprocessableEntity, msg) }) {
 		return
 	}
-	http.Redirect(w, r, listBase(sc, r), http.StatusSeeOther) //nolint:gosec // G710: the list's own path, in the scope's household
+	http.Redirect(w, r, listBase(sc, r), http.StatusSeeOther)
 }
 
 func (h *Web) appShareList(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {
@@ -606,7 +610,7 @@ func (h *Web) appShareList(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	if h.problem(w, r, err, func(msg string) { h.renderListPage(w, r, sess, sc, http.StatusUnprocessableEntity, msg) }) {
 		return
 	}
-	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/l/"+id, http.StatusSeeOther) //nolint:gosec // G710: the list just made, in the scope's household
+	http.Redirect(w, r, "/app/h/"+sc.HouseholdID+"/l/"+id, http.StatusSeeOther)
 }
 
 func (h *Web) appArchiveList(w http.ResponseWriter, r *http.Request, sess *auth.Session, sc domain.Scope) {

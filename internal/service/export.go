@@ -229,7 +229,7 @@ func (s *Service) Export(ctx context.Context, sc domain.Scope, w io.Writer) erro
 		if hidden[l.ID] {
 			continue
 		}
-		if err := add("lists/"+slugify(l.Name)+"-"+strings.ToLower(l.ID[len(l.ID)-4:])+".md", func(f io.Writer) error {
+		if err := add("lists/"+slugify(l.Name)+"-"+strings.ToLower(tail(l.ID, 4))+".md", func(f io.Writer) error {
 			fmt.Fprintf(f, "# %s\n\n", l.Name)
 			var open, done []fold.Entry
 			for _, e := range tables.Entries {
@@ -357,4 +357,12 @@ func entrySuffix(e fold.Entry, homeName func(*string) string) string {
 		return ""
 	}
 	return " (" + strings.Join(parts, ", ") + ")"
+}
+
+// tail is the last n characters of an id, or all of a shorter one.
+func tail(id string, n int) string {
+	if len(id) <= n {
+		return id
+	}
+	return id[len(id)-n:]
 }

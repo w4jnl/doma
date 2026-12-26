@@ -15,6 +15,7 @@ type Querier interface {
 	ClearedEntriesForHome(ctx context.Context, arg ClearedEntriesForHomeParams) ([]Entry, error)
 	// what a device missed while it was away: entries others added after it last spoke to us,
 	// the number on the icon until the app is open and counts for itself
+	// on the household's lists: nobody else adds to a personal one, and its adds are its person's own
 	CountAddedByOthersSince(ctx context.Context, arg CountAddedByOthersSinceParams) (int64, error)
 	CountDevices(ctx context.Context, householdID string) (int64, error)
 	CountEvents(ctx context.Context, householdID string) (int64, error)
@@ -120,6 +121,9 @@ type Querier interface {
 	RecordSpoken(ctx context.Context, arg RecordSpokenParams) error
 	RecountItemUsage(ctx context.Context, arg RecountItemUsageParams) error
 	RevokeCredential(ctx context.Context, arg RevokeCredentialParams) (int64, error)
+	// the invites a person made for a device of their own and nobody used: they go when one of
+	// the person's devices is removed, since the one that made them may be the one that was lost
+	RevokeDeviceInvites(ctx context.Context, arg RevokeDeviceInvitesParams) error
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int64, error)
 	SetAPNSToken(ctx context.Context, arg SetAPNSTokenParams) error
 	SetAdminTOTP(ctx context.Context, totpSecret []byte) error
