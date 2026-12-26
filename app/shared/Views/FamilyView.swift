@@ -14,13 +14,22 @@ struct FamilyView: View {
     @State private var scanning = false
     @State private var settings = false
     /// The member or link whose Remove or Revoke is armed in its row.
-    @State private var arming: String?
-    @State private var disarm: Task<Void, Never>?
+    @State private var arming = Arming()
 
     private var isOwner: Bool { session.current?.isOwner ?? false }
 
     var body: some View {
         List {
+            if model?.members.isEmpty ?? true, model?.problem == nil {
+                // the family's doma has not answered yet
+                Section {
+                    HelpLine(text: "Asking the family's doma who is in the family.")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Tokens.space4)
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("family-loading")
+                }
+            }
             if let m = model {
                 Section {
                     ForEach(m.members) { member in
@@ -33,8 +42,8 @@ struct FamilyView: View {
                                     .foregroundStyle(Tokens.inkMuted)
                             }
                             Spacer()
-                            if arming == member.personID {
-                                armedPill("Really remove?") { Task { await m.remove(member: member.personID) } }
+                            if arming.armed == member.personID {
+                                ArmedPill(title: "Really remove?", arming: arming) { Task { await m.remove(member: member.personID) } }
                             } else if let seen = member.lastSeenAt {
                                 RelativeText(millis: seen)
                             }
@@ -42,8 +51,8 @@ struct FamilyView: View {
                         .rowHeight()
                         .listRowBackground(Self.rowGround)
                         .listRowSeparatorTint(Tokens.line)
-                        .animation(Motion.quick, value: arming == member.personID)
-                        .removable(isOwner && member.personID != session.context?.personID, title: "Remove") { arm(member.personID) }
+                        .animation(Motion.quick, value: arming.armed == member.personID)
+                        .removable(isOwner && member.personID != session.context?.personID, title: "Remove") { arming.arm(member.personID) }
                     }
                 } header: {
                     SectionHeader("Members")
@@ -58,8 +67,8 @@ struct FamilyView: View {
                                 Text(LocalizedStringKey(inv.role))
                                     .foregroundStyle(Tokens.ink)
                                 Spacer()
-                                if arming == inv.id {
-                                    armedPill("Really revoke?") { Task { await m.revokeInvite(inv.id) } }
+                                if arming.armed == inv.id {
+                                    ArmedPill(title: "Really revoke?", arming: arming) { Task { await m.revokeInvite(inv.id) } }
                                 } else {
                                     HStack(spacing: Tokens.space1) {
                                         Text("expires")
@@ -72,8 +81,8 @@ struct FamilyView: View {
                             .rowHeight()
                             .listRowBackground(Self.rowGround)
                             .listRowSeparatorTint(Tokens.line)
-                            .animation(Motion.quick, value: arming == inv.id)
-                            .removable(true, title: "Revoke") { arm(inv.id) }
+                            .animation(Motion.quick, value: arming.armed == inv.id)
+                            .removable(true, title: "Revoke") { arming.arm(inv.id) }
                         }
                     } header: {
                         SectionHeader("Invites")
@@ -89,8 +98,8 @@ struct FamilyView: View {
                                 Text(g.label.isEmpty ? String(localized: "Guest") : g.label)
                                     .foregroundStyle(Tokens.ink)
                                 Spacer()
-                                if arming == g.id {
-                                    armedPill("Really revoke?") { Task { await m.revokeGuest(g.id) } }
+                                if arming.armed == g.id {
+                                    ArmedPill(title: "Really revoke?", arming: arming) { Task { await m.revokeGuest(g.id) } }
                                 } else {
                                     HStack(spacing: Tokens.space1) {
                                         Text("expires")
@@ -103,6 +112,8 @@ struct FamilyView: View {
                                             Image(systemName: "square.and.arrow.up")
                                                 .font(.subheadline)
                                                 .foregroundStyle(Tokens.inkMuted)
+                                                .frame(minWidth: Tokens.rowH, minHeight: Tokens.rowH)
+                                                .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityLabel(Text("Share the guest link"))
@@ -112,8 +123,8 @@ struct FamilyView: View {
                             .rowHeight()
                             .listRowBackground(Self.rowGround)
                             .listRowSeparatorTint(Tokens.line)
-                            .animation(Motion.quick, value: arming == g.id)
-                            .removable(true, title: "Revoke") { arm(g.id) }
+                            .animation(Motion.quick, value: arming.armed == g.id)
+                            .removable(true, title: "Revoke") { arming.arm(g.id) }
                         }
                     } header: {
                         SectionHeader("Guest links")
@@ -146,24 +157,36 @@ struct FamilyView: View {
         .toolbar {
             HouseholdTitle()
             ToolbarItem(placement: .automatic) { OfflineBadge() }
-            ToolbarItemGroup(placement: .primaryAction) {
-                if isOwner {
-                    // Invite is the one prominent button on the screen; Guest link and
-                    // Settings are plain.
+            if isOwner {
+                // Invite is the one prominent button on the screen, on the accent with the label
+                // made for it; the system's prominent style writes white, which the dark
+                // theme's accent is too light for. Guest link and Settings are plain.
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Invite a member") { Task { invite = await model?.invite(role: "member") } }
                         Button("Invite an owner") { Task { invite = await model?.invite(role: "owner") } }
                     } label: {
-                        Label("Invite", systemImage: "qrcode")
-                            .labelStyle(.titleOnly)
+                        Text("Invite")
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(Tokens.onAccent)
+                            .padding(.horizontal, Tokens.space4)
+                            .frame(minHeight: Tokens.rowH)
+                            .background(Tokens.accent, in: Capsule())
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.borderedProminent)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if isOwner {
                     Button {
                         makingGuest = true
                     } label: {
                         Label("Guest link", image: Symbol.guest.name)
                     }
-                    .help(Text("Guest link"))
                 }
                 Button {
                     settings = true
@@ -190,33 +213,6 @@ struct FamilyView: View {
     static var rowGround: Color {
         Tokens.surface
     }
-
-    /// "Really remove?" in the row, for four seconds.
-    private func armedPill(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button {
-            arming = nil
-            disarm?.cancel()
-            action()
-        } label: {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(Tokens.onOut)
-                .padding(.horizontal, Tokens.space2)
-                .padding(.vertical, Tokens.space1)
-                .background(Tokens.out, in: RoundedRectangle(cornerRadius: Tokens.radiusSM))
-        }
-        .buttonStyle(.plain)
-        .transition(.opacity)
-    }
-
-    private func arm(_ id: String) {
-        arming = id
-        disarm?.cancel()
-        disarm = Task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, arming == id { arming = nil }
-        }
-    }
 }
 
 extension View {
@@ -227,7 +223,7 @@ extension View {
             self
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(title, role: .destructive, action: arm)
-                        .tint(Tokens.out)
+                        .tint(SwipeTint.remove)
                 }
                 .contextMenu {
                     Button(title, role: .destructive, action: arm)
@@ -252,7 +248,7 @@ struct InviteSheet: View {
                 ShareLink(item: url) {
                     Label("Share the invite", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .controlSize(.large)
                 Text(url)
                     .font(Tokens.mono(.footnote))
@@ -308,7 +304,7 @@ struct GuestLinkSheet: View {
                     ShareLink(item: url) {
                         Label("Share the guest link", systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     Text(url)
                         .font(Tokens.mono(.footnote))
                         .foregroundStyle(Tokens.inkMuted)
