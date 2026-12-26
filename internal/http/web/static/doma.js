@@ -1,9 +1,23 @@
 // doma's own script for the family's pages, served from /static under the page's CSP, no
-// library. Two things: the page hears that its household changed and asks for its rows again,
-// and the arrow keys walk the matches under the add field.
+// library. The page hears that its household changed and asks for its rows again, says when
+// doma cannot be reached, lets Escape leave a row being edited, and the arrow keys walk the
+// matches under the add field.
 (function () {
   'use strict';
   var shell = document.querySelector('[data-live]');
+  // one line at the top of the page while doma cannot be reached
+  var trouble = function (on) {
+    var line = document.getElementById('trouble');
+    if (line) line.hidden = !on;
+  };
+  document.body.addEventListener('htmx:sendError', function () { trouble(true); });
+  document.body.addEventListener('htmx:responseError', function (e) {
+    // a refusal with its own words (a line too long) is shown where it belongs
+    if (e.detail && e.detail.xhr && e.detail.xhr.status >= 500) trouble(true);
+  });
+  document.body.addEventListener('htmx:afterRequest', function (e) {
+    if (e.detail && e.detail.successful) trouble(false);
+  });
   if (shell && window.EventSource) {
     var stream = null;
     var tell = function () {
@@ -15,6 +29,14 @@
       if (stream) return;
       stream = new EventSource(shell.getAttribute('data-live'));
       stream.addEventListener('changed', tell);
+      // back after a gap (a restart, a dropped line): whatever happened meanwhile is asked for
+      stream.onopen = function () { trouble(false); tell(); };
+      // closed for good is a refusal, which is a session that ended: the page goes to the
+      // sign-in. Anything else the browser retries by itself; say so meanwhile.
+      stream.onerror = function () {
+        if (stream && stream.readyState === 2) { stream = null; window.location.reload(); return; }
+        trouble(true);
+      };
     };
     var close = function () {
       if (!stream) return;
@@ -27,6 +49,13 @@
     });
     open();
   }
+  // Escape leaves a row that is being edited as it was
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var row = e.target && e.target.closest ? e.target.closest('[data-editing]') : null;
+    var cancel = row && row.querySelector('[data-cancel]');
+    if (cancel) { e.preventDefault(); cancel.click(); }
+  });
   document.addEventListener('keydown', function (e) {
     var add = document.getElementById('add');
     var box = document.getElementById('suggest');

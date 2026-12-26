@@ -1,14 +1,14 @@
 {{define "content"}}
 <div class="dm-app">
   <h1>{{t "Trip"}}</h1>
-  {{if .Data.Error}}<p class="dm-error">{{t .Data.Error}}</p>{{end}}
+  {{if .Data.Error}}<p class="dm-error" role="alert">{{t .Data.Error}}</p>{{end}}
   {{$base := .Data.Base}}
   <section>
     <h2>{{t "Upcoming"}}</h2>
     {{if .Data.Upcoming}}
     <ul class="dm-rows">
       {{range .Data.Upcoming}}
-      <li><a class="dm-row-link" href="{{$base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{date .Date}}</span></a></li>
+      <li><a class="dm-row-link" href="{{$base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{$.Day .Date}}</span></a></li>
       {{end}}
     </ul>
     {{else}}
@@ -35,7 +35,7 @@
     <h2>{{t "Past"}}</h2>
     <ul class="dm-rows">
       {{range .Data.Past}}
-      <li><a class="dm-row-link" href="{{$base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{date .Date}}, {{if .Arrived}}{{t "arrived"}}{{else}}{{t "cancelled"}}{{end}}</span></a></li>
+      <li><a class="dm-row-link" href="{{$base}}/trip/{{.ID}}"><span class="dm-grow">{{t "%s to %s" .FromName .ToName}}</span><span class="dm-meta">{{$.Day .Date}}, {{if .Arrived}}{{t "arrived"}}{{else}}{{t "cancelled"}}{{end}}</span></a></li>
       {{end}}
     </ul>
   </section>

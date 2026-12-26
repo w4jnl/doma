@@ -325,3 +325,60 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .dm-newlist { max-width: 420px; }
 .dm-main .dm-panel .dm-rows { margin-top: var(--space-4); background: var(--ground); }
 .dm-main .dm-panel .dm-rows li:hover { background: var(--ground); }
+
+/* After the review of 2026-12-26: what a person at a keyboard or on a phone could not see or reach. */
+
+/* The icon sprite takes no room. Its file hides itself with a style attribute, which the
+   pages' CSP refuses; a zero-size inline SVG still made a line of its own above every page. */
+.dm-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* A way past the sidebar for the keyboard: in sight only when it has the focus. */
+.dm-skip { position: absolute; left: -999px; top: var(--space-2); z-index: 10; padding: var(--space-2) var(--space-3); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.dm-skip:focus { left: var(--space-2); outline: 2px solid var(--focus); }
+.dm-main:focus { outline: none; }
+
+/* What a row can do is in sight at rest, quietly, and plain under the pointer or the focus;
+   the way back from a second word is never quiet. */
+.dm-rows li > .dm-quiet-link, .dm-rows li > form > .dm-quiet-link { opacity: 0.72; }
+.dm-rows li:hover .dm-quiet-link, .dm-rows li:focus-within .dm-quiet-link, .dm-quiet-link.dm-keep, .dm-rows li > .dm-quiet-link.dm-keep { opacity: 1; }
+.dm-keep { color: var(--ink); text-decoration: underline; }
+
+/* A field's edge and the match in front can be told from the ground (3:1). */
+.dm-input, .dm-addbar { border-color: var(--line-strong); }
+.dm-addbar .dm-input { border: 0; }
+.dm-suggest-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* A request under way shows on what was pressed. */
+.htmx-request .dm-button, .htmx-request .dm-row-button, .htmx-request.dm-quiet-link, .htmx-request .dm-quiet-link { opacity: 0.55; }
+
+/* Trouble reaching doma: one line at the top of the page. */
+.dm-trouble { position: sticky; top: var(--space-2); z-index: 5; }
+[hidden] { display: none !important; }
+
+/* A finger gets 44 px: the words in a row, the flag control, the links of the bar. */
+@media (pointer: coarse) {
+  .dm-quiet-link, .dm-nav a, .dm-rows .dm-flagbar .dm-quiet-link { min-height: var(--row-h); display: inline-flex; align-items: center; }
+  .dm-chip, .dm-chip-add { min-height: var(--row-h); }
+}
+
+/* On a narrow screen a staple's name and its state share the first line, and the control
+   with the row's words the second. */
+@media (max-width: 560px) {
+  .dm-flagrow { row-gap: var(--space-1); }
+  .dm-flagrow > .dm-grow { order: -2; flex: 1 1 50%; }
+  .dm-flagrow > .dm-flag { order: -1; min-width: 0; }
+  .dm-flagrow > .dm-flagbar { margin-right: auto; }
+}
+
+section > .dm-notice { margin-top: var(--space-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* The bar at phone width, last so nothing after it undoes it: one tight block, Admin and
+   Sign out at its end without a line of their own space under them. */
+@media (max-width: 860px) {
+  .dm-side { padding: var(--space-2) var(--space-3); }
+  .dm-side-foot { width: auto; margin: 0 0 0 auto; padding: 0; border-top: 0; }
+}

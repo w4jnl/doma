@@ -40,6 +40,13 @@ func (h *Web) guest(fn func(http.ResponseWriter, *http.Request, domain.Scope, st
 		sc, credentialID, err := h.svc.GuestScope(r.Context(), token)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
+				if r.Header.Get("HX-Request") == "true" {
+					// the link ended while its page was open: the page reloads into the
+					// words that say so, it does not go quiet
+					w.Header().Set("HX-Refresh", "true")
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
 				h.render(w, http.StatusNotFound, "gone", page{Lang: h.lang(r), Title: "Link", Bare: true, Data: map[string]string{"Reason": "Ask the family for a new link."}})
 				return
 			}

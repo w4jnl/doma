@@ -1,11 +1,12 @@
 {{define "appform"}}
 <form class="dm-add dm-addbar" method="post" action="{{.Data.Base}}/add" hx-post="{{.Data.Base}}/add" hx-target="#panel" hx-swap="outerHTML">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
-  <input class="dm-input" id="add" name="text" placeholder="{{t "Add"}}" autocomplete="off" autofocus required maxlength="300" aria-controls="suggest"
+  <input class="dm-input" id="add" name="text" placeholder="{{t "Add"}}" aria-label="{{t "Add to the list"}}" value="{{.Data.Text}}" autocomplete="off" autofocus required maxlength="300" aria-controls="suggest"
     hx-get="{{.Data.Base}}/suggest" hx-trigger="input changed delay:150ms" hx-target="#suggest" hx-swap="innerHTML">
   <button class="dm-button" type="submit">{{t "Add"}}</button>
 </form>
-<div id="suggest" class="dm-suggest" aria-live="polite"></div>
+{{if and .Data.Error .Data.Text}}<p class="dm-error" role="alert">{{t .Data.Error}}</p>{{end}}
+<div id="suggest" class="dm-suggest"></div>
 {{end}}
 {{define "apppanel"}}
 <div id="panel">

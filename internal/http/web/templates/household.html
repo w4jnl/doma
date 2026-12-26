@@ -43,7 +43,8 @@
   {{if .Data.Detail.DevicesList}}
   <ul class="dm-rows">
     {{range .Data.Detail.DevicesList}}
-    <li><div class="dm-grow">{{.Label}} <span class="dm-meta">{{.PersonName}} · {{.Platform}}</span></div><span class="dm-meta">{{if .LastUsedAt}}last seen {{ago .LastUsedAt}}{{else}}never{{end}}</span></li>
+    <li><div class="dm-grow">{{.Label}} <span class="dm-meta">{{.PersonName}} · {{.Platform}}</span></div><span class="dm-meta">{{if .LastUsedAt}}last seen {{ago .LastUsedAt}}{{else}}never{{end}}</span>
+      {{template "arm" (dict "Armed" (eq $.Data.Arm .ID) "Arm" (print "/admin/h/" $.Data.Detail.ID "?arm=" .ID) "Back" (print "/admin/h/" $.Data.Detail.ID) "Action" (print "/admin/h/" $.Data.Detail.ID "/devices/" .ID "/revoke") "CSRF" $.CSRF "Word" "Revoke" "Ask" "Really revoke?" "Label" (print "Revoke " .Label))}}</li>
     {{end}}
   </ul>
   {{else}}

@@ -233,19 +233,37 @@ func (s *Service) RemoveMember(ctx context.Context, sc domain.Scope, personID st
 // person who shares a household the caller owns. The server appends
 // device.revoked to every shared household. Anything else is ErrNotFound.
 func (s *Service) RevokeCredential(ctx context.Context, callerPersonID, credentialID string) error {
+	return s.revokeCredential(ctx, callerPersonID, "", credentialID)
+}
+
+// AdminRevokeCredential is the operator removing a device of a member of a
+// household, for the phone a sole owner lost: the device must be one of that
+// household's, or it is ErrNotFound.
+func (s *Service) AdminRevokeCredential(ctx context.Context, householdID, credentialID string) error {
+	return s.revokeCredential(ctx, "", householdID, credentialID)
+}
+
+// revokeCredential is both: asked by a person, or by the admin for a household.
+func (s *Service) revokeCredential(ctx context.Context, callerPersonID, adminHouseholdID, credentialID string) error {
 	grown := map[string]int64{}
 	err := s.db.Tx(ctx, func(q *db.Queries) error {
 		c, err := q.GetCredential(ctx, credentialID)
 		if err != nil {
 			return notFound(err)
 		}
-		allowed := c.PersonID == callerPersonID
+		allowed := callerPersonID != "" && c.PersonID == callerPersonID
 		theirs, err := q.MembershipsForPerson(ctx, c.PersonID)
 		if err != nil {
 			return err
 		}
 		var households []string
-		if !allowed {
+		if adminHouseholdID != "" {
+			for _, m := range theirs {
+				if m.HouseholdID == adminHouseholdID {
+					allowed = true
+				}
+			}
+		} else if !allowed {
 			mine, err := q.MembershipsForPerson(ctx, callerPersonID)
 			if err != nil {
 				return err

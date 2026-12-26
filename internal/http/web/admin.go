@@ -108,10 +108,37 @@ type householdData struct {
 	QuotaPhotoMB  string
 	Notice        string
 	ConfirmDelete bool
+	// Arm is the device whose removal was asked for and waits for its second word.
+	Arm string
+}
+
+// notices are the words a redirect may ask a page to say, by their code: a
+// link cannot put a sentence of its own on the admin's page.
+var notices = map[string]string{
+	"device":    "The device is removed. Its phone lets go of the household at its next exchange.",
+	"snapshots": "Snapshots written.",
+	"quotas":    "Quotas saved.",
+	"apns":      "APNs key stored.",
+	"totp-on":   "Second step is on.",
+	"totp-off":  "Second step is off.",
 }
 
 func (h *Web) household(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	h.renderHousehold(w, r, sess, r.PathValue("id"), householdData{Notice: r.URL.Query().Get("notice")}, http.StatusOK, "")
+	h.renderHousehold(w, r, sess, r.PathValue("id"), householdData{Notice: notices[r.URL.Query().Get("notice")], Arm: r.URL.Query().Get("arm")}, http.StatusOK, "")
+}
+
+// adminRevokeDevice removes a device of the household, for a phone its owner lost.
+func (h *Web) adminRevokeDevice(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	id := r.PathValue("id")
+	if err := h.svc.AdminRevokeCredential(r.Context(), id, r.PathValue("credential")); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		h.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/h/"+id+"?notice=device", http.StatusSeeOther)
 }
 
 func (h *Web) renderHousehold(w http.ResponseWriter, r *http.Request, sess *auth.Session, id string, data householdData, status int, errMsg string) {
@@ -185,7 +212,7 @@ func (h *Web) setQuotas(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/h/"+id+"?notice=Quotas+saved", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/h/"+id+"?notice=quotas", http.StatusSeeOther)
 }
 
 func (h *Web) deleteHousehold(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -242,7 +269,7 @@ type serverData struct {
 }
 
 func (h *Web) serverPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	h.renderServer(w, r, sess, serverData{Notice: r.URL.Query().Get("notice")}, http.StatusOK, "")
+	h.renderServer(w, r, sess, serverData{Notice: notices[r.URL.Query().Get("notice")]}, http.StatusOK, "")
 }
 
 func (h *Web) renderServer(w http.ResponseWriter, r *http.Request, sess *auth.Session, data serverData, status int, errMsg string) {
@@ -306,7 +333,7 @@ func (h *Web) uploadAPNSKey(w http.ResponseWriter, r *http.Request, sess *auth.S
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/server?notice=APNs+key+stored", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/server?notice=apns", http.StatusSeeOther)
 }
 
 func (h *Web) backupNow(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -322,11 +349,13 @@ func (h *Web) backupNow(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 	h.renderServer(w, r, sess, serverData{LastBackup: path, Notice: "Backup written."}, http.StatusOK, "")
 }
 
-func (h *Web) runSnapshots(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+func (h *Web) runSnapshots(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	if err := h.svc.RunSnapshots(r.Context()); err != nil {
 		h.log.Error("snapshots from the server page", "err", err)
+		h.renderServer(w, r, sess, serverData{}, http.StatusInternalServerError, "The snapshots were not written: "+err.Error())
+		return
 	}
-	http.Redirect(w, r, "/admin/server?notice=Snapshots+written", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/server?notice=snapshots", http.StatusSeeOther)
 }
 
 func (h *Web) setLogLevel(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
@@ -364,7 +393,7 @@ func (h *Web) totpConfirm(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/server?notice=Second+step+is+on", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/server?notice=totp-on", http.StatusSeeOther)
 }
 
 func (h *Web) totpOff(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
@@ -372,7 +401,7 @@ func (h *Web) totpOff(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/server?notice=Second+step+is+off", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/server?notice=totp-off", http.StatusSeeOther)
 }
 
 // ago renders a time as the design system wants it: relative first.

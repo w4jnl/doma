@@ -21,6 +21,7 @@
   {{template "content" .}}
 </main>
 {{else if .Member}}
+<a class="dm-skip" href="#main">{{t "Skip to the page"}}</a>
 <div class="dm-shell" hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}' data-live="/app/h/{{.Household}}/events">
   <aside class="dm-side">
     <a class="dm-wordmark" href="/app">{{mark}} doma</a>
@@ -39,7 +40,8 @@
       <form method="post" action="/app/signout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="dm-quiet-link" type="submit">{{t "Sign out"}}</button></form>
     </div>
   </aside>
-  <main class="dm-main">
+  <main class="dm-main" id="main" tabindex="-1">
+    <p class="dm-error dm-trouble" id="trouble" role="status" hidden>{{t "doma cannot be reached just now. What you do may not be kept; try again in a moment."}}</p>
     {{template "content" .}}
   </main>
 </div>

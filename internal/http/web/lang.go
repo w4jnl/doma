@@ -66,8 +66,14 @@ func monthNames(lang string) [2][12]string {
 }
 
 // dateIn is a day as the pages write it: 2 Jan 2006, the month in the language.
-func dateIn(lang string, ms int64) string {
+func dateIn(lang string, ms int64) string { return dayIn(lang, ms, nil) }
+
+// dayIn is dateIn in a time zone, UTC when zone is nil.
+func dayIn(lang string, ms int64, zone *time.Location) string {
 	t := domain.FromMillis(ms)
+	if zone != nil {
+		t = t.In(zone)
+	}
 	return strconv.Itoa(t.Day()) + " " + monthNames(lang)[0][t.Month()-1] + " " + strconv.Itoa(t.Year())
 }
 
