@@ -281,7 +281,6 @@ final class HomeLogicTests: XCTestCase {
         XCTAssertEqual(plan.buy.map(\.onList), [true, true])
         XCTAssertEqual(try s.store.read(s.scope!) { db, sc in try Queries.entries(db, sc, listID: "L1") }.filter { $0.itemID == brood }.count, 1, "once on the list is enough")
 
-        XCTAssertNil(try TripActions.arrive(soonTrip, packed: [], in: s), "nothing packed, no arrival")
         let trip = try XCTUnwrap(TripActions.arrive(soonTrip, packed: [melk], in: s))
         XCTAssertEqual(trip, soonID)
         XCTAssertEqual(try rows(s, hut).first { $0.itemID == melk }?.state, .have)
@@ -302,6 +301,12 @@ final class HomeLogicTests: XCTestCase {
         // made is still open, so there is one entry, not two
         let open = try s.store.read(s.scope!) { db, sc in try Queries.entries(db, sc, listID: "L1") }.filter { $0.itemID == melk && !$0.isChecked }
         XCTAssertEqual(open.map(\.forHomeID), [hut])
+        // a trip with nothing to bring can still arrive: it is over, and nothing moved
+        XCTAssertEqual(try TripActions.arrive(try XCTUnwrap(all.first { $0.id == again }), packed: [], in: s), again)
+        let over = try XCTUnwrap(trips().first { $0.id == again })
+        XCTAssertNotNil(over.arrivedAt)
+        XCTAssertFalse(over.isOpen)
+        XCTAssertEqual(over.moved, [])
     }
 
     /// What a picture suggests waits in the home's proposals until it is accepted, which sets the

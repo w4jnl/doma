@@ -491,9 +491,12 @@ final class DomaUITests: XCTestCase {
         let bring = app.descendants(matching: .any)["bring-melk"].firstMatch
         XCTAssertTrue(bring.waitForExistence(timeout: 10), "melk is on the bring list")
         let arrived = app.descendants(matching: .any)["arrived"].firstMatch
-        XCTAssertFalse(arrived.isEnabled, "nothing packed yet")
+        XCTAssertEqual(arrived.label, "Arrived", "nothing packed yet")
         bring.tap()
-        XCTAssertTrue(arrived.isEnabled)
+        XCTAssertEqual(arrived.label, "Arrived with 1")
+        // arriving moves flags and cannot be taken back: the first tap asks, the second arrives
+        arrived.tap()
+        XCTAssertEqual(arrived.label, "Really arrived?")
         arrived.tap()
         XCTAssertTrue(app.descendants(matching: .any)["plan-trip"].waitForExistence(timeout: 10), "arriving goes back to the trips")
         XCTAssertFalse(tripRow.exists, "the trip is over")

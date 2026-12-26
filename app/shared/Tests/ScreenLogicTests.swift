@@ -271,6 +271,48 @@ final class ScreenLogicTests: XCTestCase {
         }
     }
 
+    /// The lock's grace: how long away before doma asks again.
+    func testLockAfterDue() throws {
+        let left = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertTrue(LockAfter.immediately.due(left: left, now: left))
+        XCTAssertFalse(LockAfter.halfMinute.due(left: left, now: left.addingTimeInterval(29)))
+        XCTAssertTrue(LockAfter.halfMinute.due(left: left, now: left.addingTimeInterval(30)))
+        XCTAssertFalse(LockAfter.minute.due(left: left, now: left.addingTimeInterval(59)))
+        XCTAssertTrue(LockAfter.minute.due(left: left, now: left.addingTimeInterval(60)))
+        XCTAssertFalse(LockAfter.hour.due(left: left, now: left.addingTimeInterval(3599)))
+        XCTAssertFalse(LockAfter.day.due(left: left, now: left.addingTimeInterval(86_399)))
+        XCTAssertTrue(LockAfter.day.due(left: left, now: left.addingTimeInterval(86_400)))
+        // until tomorrow: the same day stays open however long, the next day asks at once
+        let morning = try XCTUnwrap(Calendar.current.date(bySettingHour: 0, minute: 1, second: 0, of: left))
+        let night = try XCTUnwrap(Calendar.current.date(bySettingHour: 23, minute: 59, second: 30, of: left))
+        XCTAssertFalse(LockAfter.untilTomorrow.due(left: morning, now: night))
+        XCTAssertTrue(LockAfter.untilTomorrow.due(left: night, now: night.addingTimeInterval(60)))
+        XCTAssertEqual(LockAfter(rawValue: 300), .fiveMinutes)
+        XCTAssertEqual(Set(LockAfter.allCases.map(\.rawValue)).count, LockAfter.allCases.count)
+    }
+
+    /// The packing ticks of a trip are kept on the device until it arrives or is cancelled.
+    func testPackingIsKeptPerTrip() {
+        let trip = "T-" + ULID.make()
+        XCTAssertEqual(TripPacking.load(trip), [])
+        TripPacking.save(["I1", "I2"], for: trip)
+        XCTAssertEqual(TripPacking.load(trip), ["I1", "I2"])
+        XCTAssertEqual(TripPacking.load("T-other"), [])
+        TripPacking.save([], for: trip)
+        XCTAssertEqual(TripPacking.load(trip), [])
+        TripPacking.save(["I3"], for: trip)
+        TripPacking.clear(trip)
+        XCTAssertEqual(TripPacking.load(trip), [])
+    }
+
+    /// "Ask again after" offers six choices and shows the household's own value when it is
+    /// none of them.
+    func testStalenessChoices() {
+        XCTAssertEqual(SettingsView.stalenessChoices(with: 14), [14, 30, 60, 90, 180, 365])
+        XCTAssertEqual(SettingsView.stalenessChoices(with: 45), [14, 30, 45, 60, 90, 180, 365])
+        XCTAssertTrue(SettingsView.stalenessDays.allSatisfy { (14...365).contains($0) })
+    }
+
     /// The unseen count rests on a query that must run against the real schema: a wrong column
     /// would come back as an empty screen, not an error.
     func testOpenMarksRunAndSkipOwnAdds() throws {
