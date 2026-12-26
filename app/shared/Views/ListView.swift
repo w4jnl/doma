@@ -248,7 +248,8 @@ struct ListView: View {
                     .transition(Motion.arrive(reduceMotion, from: .bottom))
             }
             .onMove { from, to in
-                try? ListActions.move(all, from: from, to: to, on: listID, in: session)
+                // the rows as they are shown: one just struck is still among them
+                try? ListActions.move(open, from: from, to: to, on: listID, in: session)
             }
         }
         if !struck.isEmpty {
@@ -812,8 +813,7 @@ struct ListView: View {
     }
 
     private func startEdit(_ row: EntryRow) {
-        editText = row.detail.isEmpty ? row.name : row.name + " " + row.quantity
-        if !row.note.isEmpty { editText += " " + row.note }
+        editText = ListActions.editLine(of: row)
         editHome = row.forHomeID
         editing = row.id
         editFocused = true

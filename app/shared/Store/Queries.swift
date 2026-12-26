@@ -49,7 +49,8 @@ struct EntryRow: Identifiable, Hashable, Sendable {
 
     /// A quantity with its unit as the rows show it: "2x", "500 g", "1.5 l".
     static func quantity(_ q: Double, _ unit: String?) -> String {
-        let n = q == q.rounded() ? String(Int64(q)) : String(q)
+        // a whole number without its ".0"; one too large for that reads as the number it is
+        let n = Int64(exactly: q).map { String($0) } ?? String(q)
         let u = unit ?? "x"
         return u == "x" ? n + "x" : n + " " + u
     }

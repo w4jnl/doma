@@ -139,7 +139,8 @@ final class DomaStore: Sendable {
     /// one transaction. Returns the event.
     @discardableResult
     func record(_ kind: String, _ payload: some Encodable, scope: Scope, clock: HLCClock, id: String = ULID.make()) throws -> Event {
-        let e = Event(id: id, personID: scope.personID, hlc: clock.next(), kind: kind, payload: payload.jsonValue)
+        // texts are cut to what the server takes, so no event of this device is refused for length
+        let e = Event(id: id, personID: scope.personID, hlc: clock.next(), kind: kind, payload: Limits.clamped(payload.jsonValue))
         let state = Self.signposter.beginInterval("record", "\(kind, privacy: .public)")
         defer { Self.signposter.endInterval("record", state) }
         try db.write { db in
@@ -155,6 +156,7 @@ final class DomaStore: Sendable {
     func record(scope: Scope, clock: HLCClock, _ build: (inout [Event]) -> Void) throws {
         var events: [Event] = []
         build(&events)
+        for i in events.indices { events[i].payload = Limits.clamped(events[i].payload) }
         let state = Self.signposter.beginInterval("record", "\(events.count) events")
         defer { Self.signposter.endInterval("record", state) }
         try db.write { db in

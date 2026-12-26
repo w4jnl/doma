@@ -164,6 +164,85 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual(try rows(s).map(\.name), ["a", "b", "c"])
     }
 
+    /// A row just struck keeps its place among the open ones for a breath, and a drag counts
+    /// the rows as they are shown: the row under the finger is the one that moves.
+    func testMoveCountsTheRowsAsShown() throws {
+        let s = try session()
+        _ = try ListActions.add("a", to: "L1", in: s)
+        _ = try ListActions.add("b", to: "L1", in: s)
+        _ = try ListActions.add("c", to: "L1", in: s)
+        let shown = try rows(s)
+        try ListActions.toggle(shown[1], on: "L1", in: s)
+        var held = shown
+        held[1] = try XCTUnwrap(rows(s).first { $0.name == "b" })
+        XCTAssertTrue(held[1].isChecked, "b is struck and still shown between a and c")
+        // c, the third row on screen, is dragged to the top
+        try ListActions.move(held, from: IndexSet(integer: 2), to: 0, on: "L1", in: s)
+        XCTAssertEqual(try rows(s).filter { !$0.isChecked }.map(\.name), ["c", "a"])
+        // offsets that fit no row do nothing
+        let before = try s.store.outboxCount(s.scope!)
+        try ListActions.move(held, from: IndexSet(integer: 7), to: 0, on: "L1", in: s)
+        try ListActions.move([], from: IndexSet(integer: 0), to: 0, on: "L1", in: s)
+        XCTAssertEqual(try s.store.outboxCount(s.scope!), before)
+    }
+
+    /// Edit, then Done with the line as it was: nothing is written, and above all the item is
+    /// not renamed for the whole household. A changed quantity changes only that.
+    func testEditWithTheLineUnchangedRenamesNothing() throws {
+        let s = try session()
+        _ = try ListActions.add("melk 2 (the small jar)", to: "L1", in: s)
+        var row = try XCTUnwrap(rows(s).first)
+        XCTAssertEqual(ListActions.editLine(of: row), "melk 2x (the small jar)")
+        func kinds() throws -> [String] { try s.store.outbox(s.scope!, limit: 100).compactMap { $0.body["kind"]?.stringValue } }
+        let before = try kinds()
+        try ListActions.editLine(row, text: ListActions.editLine(of: row), home: row.forHomeID, on: "L1", in: s)
+        XCTAssertEqual(try kinds(), before, "nothing changed, nothing recorded")
+        try ListActions.editLine(row, text: "melk 3x (the small jar)", home: nil, on: "L1", in: s)
+        row = try XCTUnwrap(rows(s).first)
+        XCTAssertEqual([row.name, row.detail], ["melk", "3x the small jar"])
+        XCTAssertFalse(try kinds().contains(Kind.itemRenamed))
+        XCTAssertEqual(try s.store.tables(s.scope!).items.map(\.name), ["melk"])
+        // a changed name is still a rename
+        try ListActions.editLine(row, text: "volle melk 3x (the small jar)", home: nil, on: "L1", in: s)
+        XCTAssertEqual(try rows(s).first?.name, "volle melk")
+        // a name that would read differently typed fresh stays when its line is left alone,
+        // and the home can still be set on it
+        _ = try ListActions.add("cola", to: "L1", in: s)
+        var cola = try XCTUnwrap(rows(s).first { $0.name == "cola" })
+        try ListActions.rename(cola, to: "cola (zero)", in: s)
+        cola = try XCTUnwrap(rows(s).first { $0.itemID == cola.itemID })
+        XCTAssertEqual(ListActions.editLine(of: cola), "cola (zero)")
+        try ListActions.editLine(cola, text: ListActions.editLine(of: cola), home: "G", on: "L1", in: s)
+        cola = try XCTUnwrap(rows(s).first { $0.itemID == cola.itemID })
+        XCTAssertEqual([cola.name, cola.note, cola.forHomeID ?? ""], ["cola (zero)", "", "G"])
+    }
+
+    /// What goes into the outbox is within the server's limits, so a pasted paragraph or a long
+    /// code is not refused: the name is cut and its rest is the note, a card's value is cut.
+    func testLongTextsAreCutBeforeTheyAreRecorded() throws {
+        let s = try session()
+        let paragraph = String(repeating: "lang ", count: 60).trimmingCharacters(in: .whitespaces)
+        _ = try ListActions.add(paragraph, to: "L1", in: s)
+        let row = try XCTUnwrap(rows(s).first)
+        XCTAssertLessThanOrEqual(row.name.unicodeScalars.count, Limits.name)
+        XCTAssertEqual((row.name + " " + row.note).split(separator: " ").count, 60, "the rest of the paragraph is the note")
+        _ = try ListActions.createList(named: String(repeating: "n", count: 300), personal: false, colour: "list-1", in: s)
+        _ = try HomeActions.createHome(named: String(repeating: "h", count: 300), in: s)
+        _ = try CardActions.add(name: String(repeating: "c", count: 300), format: "qr", value: String(repeating: "v", count: 900), domain: nil, personal: false, colour: "list-1", in: s)
+        let t = try s.store.tables(s.scope!)
+        XCTAssertEqual(t.lists.map(\.name.count).max(), 200)
+        XCTAssertEqual(t.homes.map(\.name.count).max(), 200)
+        XCTAssertEqual(t.cards.first?.name.count, 200)
+        XCTAssertEqual(t.cards.first?.value.count, 200)
+        // every event waiting to go up passes the schema the server checks it against
+        let v = Validator(schema: EventSchemaTests.schema)
+        for item in try s.store.outbox(s.scope!, limit: 100) {
+            let kind = try XCTUnwrap(item.body["kind"]?.stringValue)
+            let rule = try XCTUnwrap(EventSchemaTests.schema["kinds"]?[kind], kind)
+            XCTAssertEqual(v.check(item.body["payload"] ?? .null, against: rule, at: kind), [], kind)
+        }
+    }
+
     /// The unseen count rests on a query that must run against the real schema: a wrong column
     /// would come back as an empty screen, not an error.
     func testOpenMarksRunAndSkipOwnAdds() throws {
